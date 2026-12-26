@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>撥雲見山</title>
+<meta name="claude:search" content="台灣百岳與小百岳打卡網站。地圖上的雲海會沿著走過的路線散開；可以上傳 GPX、自動辨識登頂的山、用 3D 地形回顧路線、解鎖 50 個成就，並準備留守訊息。又名百岳打卡、登山紀錄、迷霧地圖。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12372f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app" data-tab="map">
+  <main id="map" aria-label="台灣山岳地圖"></main>
+
+  <div id="mapbar">
+    <button class="solid" data-act="pick">上傳 GPX</button>
+    <button data-act="clouds" aria-pressed="true">雲海</button>
+    <button data-act="online" aria-pressed="false" hidden>街道圖</button>
+    <button data-act="locate" hidden>定位</button>
+    <button data-act="home">全島</button>
+  </div>
+
+  <section id="panel" aria-live="off">
+    <header id="brand"><h1>撥雲見山</h1><p id="sync" role="status"></p></header>
+    <div id="view" tabindex="-1"></div>
+  </section>
+
+  <nav id="tabs" aria-label="主選單">
+    <button data-tab="map">地圖</button>
+    <button data-tab="peaks">山岳</button>
+    <button data-tab="tracks">軌跡</button>
+    <button data-tab="awards">成就</button>
+    <button data-tab="guard">留守</button>
+  </nav>
+</div>
+
+<input type="file" id="gpxfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" multiple hidden>
+<input type="file" id="backupfile" accept=".json,application/json" hidden>
+
+<dialog id="review" aria-labelledby="review-title"></dialog>
+
+<div id="replay" role="dialog" aria-modal="true" aria-label="3D 回顧" hidden>
+  <div id="stage"></div>
+  <div id="replay-top"><h2></h2><button data-act="closeReplay">關閉</button></div>
+  <div id="replay-hud">
+    <p><b id="r-ele"></b><span id="r-dist"></span><span id="r-time"></span></p>
+    <div><button data-act="play" class="solid">暫停</button><input type="range" id="r-seek" min="0" max="1000" value="0" aria-label="播放位置"><button data-act="rate">1 倍速</button></div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+<div id="drop" hidden>放開就上傳 GPX</div>
+
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

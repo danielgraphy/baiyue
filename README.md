@@ -1,0 +1,50 @@
+# ⛰️ 撥雲見山：我的百岳打卡網站
+
+自己用的台灣登山紀錄網站，收錄 100 座百岳和 100 座小百岳。
+
+## 功能
+
+| 功能 | 說明 |
+|---|---|
+| 打卡 | 點一座山、選日期就完成，可以寫筆記，同一座山可以登很多次 |
+| 上傳 GPX | 一次可選多個檔。自動算距離、爬升、時間，並找出登了哪些山（離山頂 100 公尺內自動勾選，100～300 公尺列出來讓你決定） |
+| 雲海地圖 | 台灣一開始蓋著雲海，走過的路線和登過的山會散開 |
+| 成就 | 50 條登山布條 |
+| 3D 回顧 | 用真實地形沿著軌跡飛一遍 |
+| 留守 | 產生連結或文字給家人，有倒數時間、路線和超時該怎麼辦 |
+| 備份 | 下載／還原所有紀錄 |
+
+## 怎麼打開
+
+純網頁，沒有後端也不用安裝套件，但要透過網站伺服器開啟（直接點兩下 `index.html` 不會動）：
+
+```bash
+python3 -m http.server 8000   # 然後打開 http://localhost:8000
+```
+
+也可以直接放到 GitHub Pages、Netlify 這類免費的靜態網站空間，不需要任何建置步驟。
+
+## 要知道的事
+
+- **紀錄存在瀏覽器裡**，不會傳到伺服器。清除瀏覽資料就會不見，換裝置前請先到「軌跡」頁下載備份。
+  放在 claude.ai 當私人頁面時，則是存在該頁面的資料庫，各裝置會同步。
+- **留守不是即時追蹤。** 資料寫在網址 `#` 後面，更新位置要重新傳連結。拿到連結的人都看得到內容。
+- 上傳的軌跡會精簡後儲存（形狀誤差約 4 公尺），原始 GPX 請自己留著。
+- 離線時可以打開網站，但沒看過的 3D 地形區塊需要網路。
+- 山岳座標是社群資料，只適合做紀錄，**不要拿來導航**。
+
+## 檔案
+
+- `js/peaks.js` 山岳資料、`js/gpx.js` GPX 解析與登頂判斷、`js/achievements.js` 成就清單
+- `js/map.js` 地圖與雲海、`js/replay.js` 3D、`js/store.js` 儲存、`js/app.js` 畫面
+- `guard.html` 家人看的留守頁
+
+`assets/kai.woff2` 只包含網站用到的字；新增的字若不在裡面，會自動改用系統字型。
+
+## 資料來源與授權
+
+- 山岳座標：© [OpenStreetMap](https://www.openstreetmap.org/copyright) 貢獻者（ODbL），清單參考
+  [martinschneider/baiyue](https://github.com/martinschneider/baiyue)（CC BY-NC-SA 4.0，非商業使用）與
+  [begin0808/ClimbSmart](https://github.com/begin0808/ClimbSmart)（MIT）。
+- 地形：[Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/)；街道圖：內政部國土測繪中心。
+- 字型：霞鶩文楷 TC（SIL OFL）；程式庫：Leaflet、three.js。授權檔在 `vendor/`。

@@ -14,6 +14,11 @@ let hush = 0; // 一次寫很多筆時，全部寫完才更新畫面
 const emit = () => { if (!hush) listeners.forEach(f => f()); };
 
 let remote = null, assets = null, idb = null, nas = null, notify = () => {};
+const moment = () => { let come; const wait = new Promise(r => { come = r; }); return { wait, come }; };
+const loaded = moment(); // 這台裝置的紀錄讀完了，才可以存
+const settled = moment();
+/** 已經拿到雲端或 NAS 的最新紀錄，或確定連不上。改、刪、還原、備份都先等它，才不會用舊資料蓋掉別台裝置的 */
+export const ready = settled.wait;
 
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 async function openIdb(onStatus) {
@@ -54,22 +59,25 @@ const table = (kind, mode) => idb.transaction(kind, mode).objectStore(kind);
 
 /** onStatus('loading' | 'synced' | 'local' | 'error') */
 export async function init(onStatus) {
+  notify = onStatus;
   try {
     idb = await openIdb(onStatus);
     for (const k of KINDS) for (const v of await req(table(k, 'readonly').getAll())) state[k].set(v.id, v);
     navigator.storage?.persist?.().catch(() => {}); // 請瀏覽器不要自動清掉
   } catch { idb = null; }
-  emit();
+  if (!hosted) nas = ls.get('nas'); // 以前連過，就算現在離線也當成 NAS 版
+  loaded.come(); emit();
   if (!hosted) {
-    notify = onStatus;
+    setTimeout(settled.come, 3000); // 訊號不好時別讓人一直等，先以這台裝置的紀錄為準
     if (await findNas()) return startNas();
+    settled.come();
     return onStatus(idb ? 'local' : 'error');
   }
 
   onStatus('loading');
-  const slow = setTimeout(() => onStatus('error'), 15000);
+  const slow = setTimeout(() => { settled.come(); onStatus('error'); }, 15000);
   const db = await window.claude.use('db').catch(() => null);
-  if (!db) { clearTimeout(slow); return onStatus('error'); }
+  if (!db) { clearTimeout(slow); settled.come(); return onStatus('error'); }
   assets = window.claude.use('assets').catch(() => null); // 不等它，紀錄先顯示
   const seen = new Set();
   for (const kind of KINDS) {
@@ -79,19 +87,30 @@ export async function init(onStatus) {
       // 還沒傳上去的留著，等全部連好再一起補傳
       for (const v of state[kind].values()) if (v.unsynced && !next.has(v.id)) next.set(v.id, v);
       state[kind] = next; seen.add(kind);
-      const ready = !remote && seen.size === KINDS.length;
-      if (ready) { remote = db; state.mode = 'synced'; clearTimeout(slow); onStatus('synced'); }
+      const first = !remote && seen.size === KINDS.length;
+      if (first) { remote = db; state.mode = 'synced'; clearTimeout(slow); settled.come(); onStatus('synced'); }
       emit();
-      if (ready) for (const k of KINDS) for (const v of [...state[k].values()].filter(v => v.unsynced)) {
-        try { const clean = await toRemote(db, k, v); if (state[k].get(v.id) === v) state[k].set(v.id, clean); await cache(k, clean); } catch { onStatus('error'); }
-      }
+      if (first) flush();
     }, () => onStatus('error'));
   }
 }
+let line = Promise.resolve();
+/** 把還沒上雲端的補傳上去。一輪做完才做下一輪，照片才不會傳兩次 */
+const flush = () => (line = line.then(async () => {
+  for (const k of KINDS) for (const v of [...state[k].values()]) {
+    if (!v.unsynced || state[k].get(v.id) !== v) continue; // 輪到它之前已經傳好、改過或刪掉了
+    try {
+      const clean = await toRemote(remote, k, v), now = state[k].get(v.id);
+      if (now === v) state[k].set(v.id, clean);
+      if (now) await cache(k, clean);
+    } catch { notify('error'); }
+  }
+}));
 
 /* ---------- NAS ---------- */
 const ls = { get(k) { try { return JSON.parse(localStorage.getItem('baiyue.' + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem('baiyue.' + k, JSON.stringify(v)); } catch { /* 無痕模式 */ } } };
 let gone = ls.get('deleted') ?? []; // 還沒通知 NAS 的刪除
+let absent = 0; // NAS 上有、這台還沒抓下來的照片數
 export const waiting = () => gone.length + KINDS.reduce((n, k) => n + [...state[k].values()].filter(v => v.unsynced).length, 0);
 export const guardUrl = () => nas?.guardUrl || '';
 
@@ -101,13 +120,15 @@ async function api(path, opt = {}) {
   return r.json();
 }
 async function findNas() {
-  nas = ls.get('nas'); // 以前連過，就算現在離線也當成 NAS 版
   try {
     const p = await api('ping', { signal: AbortSignal.timeout(5000) });
     if (p.app === 'baiyue') {
-      // 第一次連上：這台裝置原有的紀錄全部要上傳
-      if (!nas) for (const k of KINDS) for (const v of [...state[k].values()]) { const w = { ...v, unsynced: true }; state[k].set(v.id, w); await cache(k, w); }
-      nas = { guardUrl: p.guardUrl }; ls.set('nas', nas);
+      // 第一次連上：這台裝置原有的紀錄全部要上傳。先一口氣全部標好，這時候新存的才不會漏掉
+      const old = nas ? [] : KINDS.flatMap(k => [...state[k].values()].map(v => [k, { ...v, unsynced: true }]));
+      for (const [k, v] of old) state[k].set(v.id, v);
+      nas = { guardUrl: p.guardUrl };
+      await Promise.all(old.map(([k, v]) => cache(k, v)));
+      ls.set('nas', nas);
     }
   } catch { /* 沒有 NAS，或暫時連不上 */ }
   return nas;
@@ -117,33 +138,40 @@ let queued = null; // 已經排了一次還沒開始，就不用再排
 export const sync = () => (queued ??= chain = chain.then(() => { queued = null; return syncOnce(); }));
 async function syncOnce() {
   try {
+    const all = await api('records'), away = new Set(gone.map(g => g.id)), write = [], wipe = [];
+    // 以 NAS 上的為準，加上這台還沒傳的。這一段中間不能停下來等，不然剛好在這時候存的會被蓋掉
+    for (const k of PLAIN) {
+      const old = state[k], next = new Map((all[k] ?? []).filter(v => !away.has(v.id)).map(v => [v.id, v]));
+      for (const v of old.values()) if (v.unsynced) next.set(v.id, v);
+      const diff = [...next.values()].filter(v => old.get(v.id) !== v && JSON.stringify(old.get(v.id)) !== JSON.stringify(v)), lost = [...old.keys()].filter(id => !next.has(id));
+      if (!diff.length && !lost.length) continue;
+      state[k] = next; write.push(...diff.map(v => [k, v])); wipe.push(...lost.map(id => [k, id]));
+    }
+    // 照片存了就不會改，只要比對編號：NAS 上已刪的拿掉，少的等一下再抓
+    const ids = new Set((all.photoIds ?? []).filter(id => !away.has(id)));
+    for (const v of [...state.photos.values()]) if (!v.unsynced && !ids.has(v.id)) { state.photos.delete(v.id); wipe.push(['photos', v.id]); }
+    absent = [...ids].filter(id => !state.photos.has(id)).length;
+    settled.come();
+    if (write.length || wipe.length) emit();
+    await Promise.all([...write.map(([k, v]) => keep(k, v)), ...wipe.map(([k, id]) => erase(k, id).catch(() => {}))]);
+
+    // 把這台裝置刪掉的、新增的和改過的傳過去
     for (const g of [...gone]) { await api(`${g.kind}/${g.id}`, { method: 'DELETE' }); gone = gone.filter(x => x !== g); ls.set('deleted', gone); }
-    for (const k of KINDS) for (const v of [...state[k].values()].filter(v => v.unsynced)) {
+    for (const k of KINDS) for (const v of [...state[k].values()]) {
+      if (!v.unsynced || state[k].get(v.id) !== v) continue; // 輪到它之前又改過或刪掉了，下一輪會處理
       const { unsynced, ...clean } = v;
       await api(`${k}/${v.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(k === 'photos' ? await pack(clean) : clean) });
-      if (state[k].get(v.id) === v) { state[k].set(v.id, clean); await cache(k, clean); } // 傳的途中又改過，就留著下次再傳
+      if (state[k].get(v.id) === v) { state[k].set(v.id, clean); await keep(k, clean); } // 傳的途中又改過，就留著下次再傳
     }
-    const all = await api('records'); let changed = false;
-    for (const k of PLAIN) {
-      const next = new Map((all[k] ?? []).filter(v => !gone.some(g => g.id === v.id)).map(v => [v.id, v]));
-      for (const v of state[k].values()) if (v.unsynced) next.set(v.id, v);
-      if (JSON.stringify([...next].sort()) === JSON.stringify([...state[k]].sort())) continue;
-      changed = true;
-      for (const id of state[k].keys()) if (!next.has(id) && idb) await req(table(k, 'readwrite').delete(id));
-      for (const v of next.values()) await cache(k, v);
-      state[k] = next;
-    }
-    // 照片存了就不會改，只要比對編號：少的抓下來，NAS 上已刪的拿掉
-    const ids = new Set((all.photoIds ?? []).filter(id => !gone.some(g => g.id === id)));
-    for (const v of [...state.photos.values()]) if (!v.unsynced && !ids.has(v.id)) { state.photos.delete(v.id); if (idb) await req(table('photos', 'readwrite').delete(v.id)); changed = true; }
-    if (changed) emit();
-    const need = [...ids].filter(id => !state.photos.has(id));
+
+    const need = [...ids].filter(id => !state.photos.has(id) && !gone.some(g => g.id === id));
     while (need.length) {
-      await Promise.all(need.splice(0, 6).map(async id => { const v = unpack(await api('photos/' + id)); state.photos.set(id, v); await cache('photos', v); }));
+      await Promise.all(need.splice(0, 6).map(async id => { const v = unpack(await api('photos/' + id)); state.photos.set(id, v); absent--; await keep('photos', v); }));
       emit();
     }
+    absent = 0;
     notify(waiting() ? 'pending' : 'nas');
-  } catch { notify(waiting() ? 'pending' : 'offline'); }
+  } catch { settled.come(); notify(waiting() ? 'pending' : 'offline'); }
 }
 function startNas() {
   state.mode = 'nas'; emit();
@@ -154,13 +182,15 @@ function startNas() {
 }
 
 const cache = async (kind, v) => { if (idb) await req(table(kind, 'readwrite').put(v)); };
+const erase = async (kind, id) => { if (idb) await req(table(kind, 'readwrite').delete(id)); };
+const keep = (kind, v) => cache(kind, v).catch(() => {}); // NAS 上已經有了，這台裝置放不下也沒關係
 
 export async function save(kind, v) {
+  await loaded.wait;
   if (nas) {
-    v = { ...v, unsynced: true };
-    await cache(kind, v); state[kind].set(v.id, v); emit(); notify('pending');
-    const done = sync();
-    if (!idb) { await done; if (state[kind].get(v.id)?.unsynced) throw new Error('連不上 NAS，這筆還沒存好，請先不要關掉網頁'); }
+    v = { ...v, unsynced: true }; state[kind].set(v.id, v); emit(); notify('pending');
+    const kept = idb && await cache(kind, v).then(() => true, () => false), done = sync();
+    if (!kept) { await done; if (state[kind].get(v.id)?.unsynced) throw new Error('連不上 NAS，這筆還沒存好，請先不要關掉網頁'); }
     return;
   }
   if (remote) { v = await toRemote(remote, kind, v); cache(kind, v).catch(() => {}); }
@@ -168,34 +198,40 @@ export async function save(kind, v) {
     if (hosted) v = { ...v, unsynced: true };
     if (!idb) throw new Error('這個瀏覽器不允許儲存資料（可能是無痕模式）');
     await cache(kind, v);
+    if (nas) return save(kind, v); // 寫到一半剛好第一次連上 NAS，也要傳過去
   }
   state[kind].set(v.id, v);
   emit();
+  if (v.unsynced && remote) flush(); // 寫到一半剛好連上雲端，也要傳上去
 }
 
 export async function remove(kind, id) {
+  await ready;
+  if (state[kind].get(id)?.unsynced) await line; // 正在補傳到雲端的，先傳完再刪，不然刪了又會跑回來
   const old = state[kind].get(id);
   if (remote) {
     await remote.doc(`${kind}/${id}`).delete();
     if (old?.asset) await (await assets)?.delete(old.asset).catch(() => {});
-  }
-  if (idb) await req(table(kind, 'readwrite').delete(id));
+  } else if (hosted && old && !old.unsynced) throw new Error('沒連上雲端，現在不能刪除，請稍後再試');
+  if (nas) { gone.push({ kind, id }); ls.set('deleted', gone); }
   state[kind].delete(id);
   if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
-  if (nas) { gone.push({ kind, id }); ls.set('deleted', gone); sync(); }
   emit();
+  if (nas) sync();
+  await erase(kind, id);
 }
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 const tidy = ({ unsynced, ...v }) => v;
-/** 回傳 { text, missed }，missed 是讀不到、沒放進備份的照片數 */
+/** 回傳 { text, missed, cut }：missed 是沒放進備份的照片數；cut 表示沒連上雲端，只備份到這台裝置的紀錄 */
 export async function exportAll() {
-  const out = { app: 'baiyue', version: 2, exported: new Date().toISOString() }; let missed = 0;
+  await ready; if (absent) await sync(); // NAS 上還有照片沒抓下來，先抓齊
+  const out = { app: 'baiyue', version: 2, exported: new Date().toISOString() }; let missed = absent;
   for (const k of PLAIN) out[k] = [...state[k].values()].map(tidy);
   out.photos = [];
   for (const v of state.photos.values()) try { out.photos.push(await pack(tidy(v))); } catch { missed++; }
-  return { text: JSON.stringify(out), missed };
+  return { text: JSON.stringify(out), missed, cut: hosted && !remote };
 }
 
 /** 匯入備份：已經有的紀錄會跳過，不會蓋掉 */
@@ -209,6 +245,7 @@ export async function importAll(text) {
     photos: v => typeof v.checkinId === 'string' && PHOTO.test(v.data),
     lists: v => v.id === 'gear' && Array.isArray(v.items),
   };
+  await ready; // 先知道哪些已經有了
   let n = 0; hush++;
   try {
     for (const kind of KINDS) for (const v of data[kind] ?? []) {

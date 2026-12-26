@@ -12,7 +12,7 @@ import { ui, esc, fmt, km, hours, today, slash, pad, byId, odd, icon, isPhone, r
 
 /* ---------- 共用的小零件 ---------- */
 export const photosOf = id => [...state.photos.values()].filter(p => p.checkinId === id).sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
-export const gearNow = () => ui.gear ?? state.lists.get('gear') ?? defaultGear();
+export const gearNow = (shown = ui.gear) => shown ?? state.lists.get('gear') ?? defaultGear();
 export const canShare = () => { try { return !hosted && isPhone() && navigator.canShare({ files: [new File([''], 'a.png', { type: 'image/png' })] }); } catch { return false; } };
 const tops = () => [...state.checkins.values()].filter(c => byId.has(c.peakId)).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
 const seg = (act, on, o, label) => `<div class="seg" role="group" aria-label="${label}">${Object.entries(o).map(([k, v]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${k === on}">${v}</button>`).join('')}</div>`;

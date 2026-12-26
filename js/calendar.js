@@ -62,7 +62,7 @@ export async function drawPoster(canvas, s, photos) {
   text('登頂', 64, 326, `600 48px ${SERIF}`, '#1b2a20');
   g.font = `600 210px ${SERIF}`; const wide = g.measureText(String(s.ids.length)).width;
   text(String(s.ids.length), 58, 512, g.font, '#1b2a20'); text('座', 74 + wide, 512, `600 52px ${SERIF}`, '#1b2a20');
-  [[s.days, '天在山上'], [fmt(s.dist / 1000), '公里'], [fmt(s.up), '公尺爬升']].forEach(([v, l], i) => { const y = 648 + i * 128; text(String(v), 62, y, `600 70px ${SERIF}`, '#1b2a20'); text(l, 64, y + 44, `500 34px ${SANS}`, '#38503f'); });
+  [[s.days, '天在山上'], [fmt(s.dist / 1000), '公里'], [fmt(s.up), '公尺爬升']].filter(([v]) => String(v) !== '0').forEach(([v, l], i) => { const y = 648 + i * 128; text(String(v), 62, y, `600 70px ${SERIF}`, '#1b2a20'); text(l, 64, y + 44, `500 34px ${SANS}`, '#38503f'); });
   // 今年最高的山
   const top = MAP - 56; g.save(); g.beginPath(); g.roundRect(0, top, W, c.height - top + 80, 72); g.clip(); g.fillStyle = '#263d2e'; g.fillRect(0, top, W, c.height - top);
   if (land) g.drawImage(land, 0, top, W, LAND);

@@ -1,5 +1,5 @@
 import { PEAKS } from './peaks.js';
-import { state, init, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, guardUrl, photoSrc } from './store.js';
+import { state, init, ready, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, guardUrl, photoSrc } from './store.js';
 import { parseGpx, fillElevation, analyze, findSummits, compact, encode, decode, toGpx, SURE } from './gpx.js';
 import { dist } from './geo.js';
 import { summarize, ACHIEVEMENTS, twDate } from './achievements.js';
@@ -71,9 +71,10 @@ function go(tab, sub) {
 
 /* ---------- 裝備清單 ---------- */
 let gearBusy = 0, gearQ = Promise.resolve();
-function setGear(f) { // 連續勾選時依序存，畫面以最新的為準
-  const g = structuredClone(gearNow()); delete g.unsynced; f(g); ui.gear = g; gearBusy++; render();
-  gearQ = gearQ.then(() => save('lists', g)).catch(guardErr).finally(() => { if (!--gearBusy) ui.gear = null; render(); });
+function setGear(f) { // 畫面先變；存的時候等連上，再改在最新的清單上，才不會蓋掉別台裝置加的項目
+  const change = now => { const g = structuredClone(now); delete g.unsynced; f(g); return g; };
+  ui.gear = change(gearNow()); gearBusy++; render();
+  gearQ = gearQ.then(() => ready).then(() => save('lists', change(gearNow(null)))).catch(guardErr).finally(() => { if (!--gearBusy) ui.gear = null; render(); });
 }
 
 /* ---------- 動作 ---------- */
@@ -124,7 +125,8 @@ const acts = {
   closePhoto() { $('#photo').close(); },
   async delphoto(b) {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '再按一次確定刪除'; return; }
-    try { await remove('photos', b.dataset.id); $('#photo').close(); toast('已刪除照片'); } catch (e) { guardErr(e); }
+    b.disabled = true; b.textContent = '正在刪除…';
+    try { await remove('photos', b.dataset.id); $('#photo').close(); toast('已刪除照片'); } catch (e) { b.disabled = false; b.dataset.sure = ''; b.textContent = '刪除'; guardErr(e); }
   },
   pick() { $('#gpxfile').click(); },
   clouds(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); map.setClouds(on); },
@@ -142,12 +144,12 @@ const acts = {
   async del(b) {
     const { kind, id } = b.dataset;
     if (ui.confirm !== id) { ui.confirm = id; b.textContent = '再按一次確定刪除'; return; }
-    ui.confirm = null;
-    try { if (kind === 'checkins') for (const p of photosOf(id)) await remove('photos', p.id); await remove(kind, id); if (kind === 'tracks') { ui.track = null; render(); refreshMap(); } toast('已刪除'); } catch (e) { guardErr(e); }
+    ui.confirm = null; b.disabled = true; b.textContent = '正在刪除…';
+    try { await ready; if (kind === 'checkins') for (const p of photosOf(id)) await remove('photos', p.id); await remove(kind, id); if (kind === 'tracks') { ui.track = null; render(); refreshMap(); } toast('已刪除'); } catch (e) { render(); guardErr(e); }
   },
   async export(b) {
     b.disabled = true;
-    try { const { text, missed } = await exportAll(); if (missed) toast(`有 ${missed} 張照片讀不到，沒有放進備份。`, 8000); await download(`撥雲見山備份-${today()}.json`, text, 'application/json'); }
+    try { const { text, missed, cut } = await exportAll(); if (cut) toast('沒連上雲端，這份備份只有存在這台裝置的紀錄。', 8000); else if (missed) toast(`有 ${missed} 張照片讀不到，沒有放進備份。`, 8000); await download(`撥雲見山備份-${today()}.json`, text, 'application/json'); }
     catch (e) { guardErr(e); } finally { b.disabled = false; }
   },
   import() { $('#backupfile').click(); },
@@ -169,7 +171,7 @@ document.addEventListener('click', e => {
 view.addEventListener('input', e => {
   if (['q', 'show', 'sort'].includes(e.target.id)) { ui[e.target.id] = e.target.value; $('#peaklist').innerHTML = peakRows(); }
   if (e.target.form?.id === 'guardform') readGuard();
-  if (e.target.dataset.gear) setGear(g => { const i = g.items.find(x => x.id === e.target.dataset.gear); if (i) i.on = e.target.checked; });
+  if (e.target.dataset.gear) { const { dataset: { gear }, checked } = e.target; setGear(g => { const i = g.items.find(x => x.id === gear); if (i) i.on = checked; }); }
 });
 
 /* ---------- 照片 ---------- */
@@ -202,8 +204,8 @@ document.addEventListener('submit', async e => {
     try { $('#c-note').value = ''; const id = newId(); await save('checkins', { id, peakId: p.id, date, note, created: Date.now() }); const mine = ui.shots; ui.shots = []; for (const s of mine) { await addPhoto(id, s); URL.revokeObjectURL(s.url); } render(); view.scrollTop = 0; if (!celebrate()) toast(`${p.name}，登頂！`); }
     catch (err) { $('#c-note').value = note; guardErr(err); } finally { btn.disabled = false; }
   }
-  if (f.id === 'rename') try { await save('tracks', { ...state.tracks.get(ui.track), name: $('#t-name').value.trim() || '未命名' }); toast('已改名'); } catch (err) { guardErr(err); }
-  if (f.classList.contains('addgear')) { const box = f.querySelector('input'), name = box.value.trim(); box.value = ''; if (name) setGear(g => g.items.push({ id: newId(), g: +f.dataset.g, name, on: false })); }
+  if (f.id === 'rename') try { const id = ui.track, name = $('#t-name').value.trim() || '未命名'; await ready; const t = state.tracks.get(id); if (!t) throw new Error('這條軌跡已經刪掉了'); await save('tracks', { ...t, name }); toast('已改名'); } catch (err) { guardErr(err); }
+  if (f.classList.contains('addgear')) { const box = f.querySelector('input'), name = box.value.trim(); box.value = ''; if (name) { const item = { id: newId(), g: +f.dataset.g, name, on: false }; setGear(g => g.items.push({ ...item })); } }
   if (f.id === 'guardform') sendGuard(btn.dataset.v);
   if (f.id === 'reviewform') saveReview(btn);
 });
@@ -236,6 +238,7 @@ async function readFiles(files) {
   const list = [...files]; if (!list.length) return;
   const dlg = $('#review'); dlg.innerHTML = '<p>正在讀取…</p>'; if (!dlg.open) dlg.showModal();
   pending = []; const errors = [];
+  await ready; // 要先知道哪些上傳過、哪幾天打過卡
   for (const f of list) try {
     if (f.size > 60e6) throw new Error('檔案太大（上限 60 MB）');
     const { name, segs } = parseGpx(await f.text());

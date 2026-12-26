@@ -1,16 +1,82 @@
-// 有網路時一律拿最新版；沒網路時用上次存下來的，山上也能打開。
-const CACHE = 'baiyue-v5';
-const CORE = ['./', 'css/app.css', 'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/three.min.js', 'js/app.js', 'js/peaks.js', 'js/geo.js', 'js/gpx.js', 'js/store.js', 'js/map.js', 'js/achievements.js', 'js/guardlink.js', 'js/replay.js', 'js/photos.js', 'js/calendar.js', 'js/gear.js', 'js/ui.js', 'js/views.js', 'js/scene.js', 'js/ridges.js', 'js/icons.js', 'js/plan.js', 'js/huts.js', 'js/planview.js', 'js/planbook.js',
-  'assets/serif.woff2', 'assets/relief_main.webp', 'assets/clouds_main.webp', 'assets/relief_kinmen.webp', 'assets/clouds_kinmen.webp', 'assets/relief_matsu.webp', 'assets/clouds_matsu.webp', 'icon.svg'];
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
-// 舊版的快取要丟掉，不然離線時會打開舊的畫面
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('baiyue-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+// 讓網站沒有網路也打得開，並且把新版「整份」換上。
+// 新版的檔案全部下載好、指紋都對了才會換；少一個、或拿到的還是舊檔，就先用原來的，下次打開再試。這樣畫面不會一半新、一半舊。
+// 下面這份清單是 tools/release.py 寫的（檔名和內容的指紋）。改過任何檔案，推上去之前都要跑一次，不然看過網站的裝置拿不到新版。
+const FILES = {
+  "./": "52db27cfd818",
+  "assets/clouds_kinmen.webp": "ca76e8f84228",
+  "assets/clouds_main.webp": "3dbe724cd90a",
+  "assets/clouds_matsu.webp": "4abe3e7bfc3b",
+  "assets/relief_kinmen.webp": "087f0cefbd1b",
+  "assets/relief_main.webp": "6f3e391827ea",
+  "assets/relief_matsu.webp": "21f0495e52b3",
+  "assets/serif.woff2": "2fa8e5a310a3",
+  "css/app.css": "2eebe0f9fdc7",
+  "guard.html": "03f274e44154",
+  "icon.svg": "478f169cc5d6",
+  "js/achievements.js": "83d1fb998083",
+  "js/app.js": "9effb2885da9",
+  "js/boot.js": "795da1f76b21",
+  "js/calendar.js": "0d4f0edc22f8",
+  "js/gear.js": "430283c66838",
+  "js/geo.js": "68c2471136ab",
+  "js/gpx.js": "06064ea54b0e",
+  "js/guardlink.js": "4017ccd946da",
+  "js/guardpage.js": "f79a2802cbb2",
+  "js/huts.js": "098f151f64d2",
+  "js/icons.js": "1988f1c5e1a3",
+  "js/map.js": "7ed56acd9c0a",
+  "js/peaks.js": "576eab0bb94a",
+  "js/photos.js": "49e011b34a47",
+  "js/plan.js": "fafb17efe59c",
+  "js/planbook.js": "179538115277",
+  "js/planview.js": "7cd9565104f5",
+  "js/replay.js": "2c0215621080",
+  "js/ridges.js": "fc8151f2e981",
+  "js/scene.js": "e792bbbb3a55",
+  "js/store.js": "3369f4414f50",
+  "js/ui.js": "8aced9049032",
+  "js/views.js": "3f3bc34dc731",
+  "vendor/leaflet.css": "a78371028241",
+  "vendor/leaflet.js": "dc71f8a6880b",
+  "vendor/three.min.js": "5842238d941f"
+};
+const STORE = 'baiyue-files', EXTRA = 'baiyue-extra'; // 清單上的檔案；看過才存的 3D 地形和圖示
+const at = f => new URL(`${f}?v=${FILES[f]}`, self.registration.scope).href;
+const legacy = async () => (await caches.keys()).some(k => /^baiyue-v\d/.test(k)); // 2026 年底以前的做法會混到舊檔，遇到就直接換掉
+const print = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].slice(0, 6).map(x => x.toString(16).padStart(2, '0')).join('');
+
+self.addEventListener('install', e => e.waitUntil((async () => {
+  const c = await caches.open(STORE);
+  await Promise.all(Object.keys(FILES).map(async f => {
+    if (await c.match(at(f))) return; // 這個檔案沒改過，不用再下載
+    const r = await fetch(at(f), { cache: 'no-cache' }), b = await r.arrayBuffer();
+    if (!r.ok || await print(b) !== FILES[f]) throw new Error('還不是新版：' + f);
+    await c.put(at(f), new Response(b, { headers: { 'Content-Type': r.headers.get('Content-Type') ?? '' } }));
+  }));
+  if (await legacy()) self.skipWaiting();
+})()));
+self.addEventListener('message', e => { if (e.data === 'renew') self.skipWaiting(); }); // 平常等頁面說可以了才換
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const first = await legacy();
+  for (const k of await caches.keys()) if (k.startsWith('baiyue-') && k !== STORE && k !== EXTRA) await caches.delete(k);
+  const c = await caches.open(STORE), now = new Set(Object.keys(FILES).map(at));
+  for (const r of await c.keys()) if (!now.has(r.url)) await c.delete(r);
+  await self.clients.claim();
+  // 開著的舊網頁不會自己換，幫它重新載入一次。不能等它做完，它要等這裡先做完
+  if (first) for (const w of await self.clients.matchAll({ type: 'window' })) if (!w.url.includes('guard.html')) w.navigate(w.url).catch(() => {});
+})()));
+
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (url.href.startsWith(self.registration.scope + 'api/')) return; // 紀錄不走快取
-  if (e.request.method !== 'GET' || url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
-    return r;
-  }).catch(async () => (await (await caches.open(CACHE)).match(e.request, { ignoreSearch: true })) ?? Response.error()));
+  const q = e.request, home = self.registration.scope; if (q.method !== 'GET' || !q.url.startsWith(home)) return;
+  const f = q.url.slice(home.length).split(/[?#]/)[0]; if (f.startsWith('api/')) return; // 紀錄直接找 NAS
+  const name = f === '' || f === 'index.html' ? './' : f;
+  e.respondWith(Object.hasOwn(FILES, name) ? caches.open(STORE).then(c => c.match(at(name))).then(r => r ?? fetch(q)) : extra(q, f));
 });
+async function extra(q, f) {
+  const c = await caches.open(EXTRA), old = await c.match(q, { ignoreSearch: true });
+  if (old && f.startsWith('assets/dem/')) return old; // 地形不會變，看過一次就不用再下載
+  try {
+    const r = await fetch(q); if (r.ok) c.put(q, r.clone()).catch(() => {});
+    return r;
+  } catch { return old ?? Response.error(); }
+}

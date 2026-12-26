@@ -49,6 +49,7 @@ button.wide + .hint { margin-top: 14px; }
 .row > button { flex: 1 1 auto; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 10px; }
 .empty { padding: 26px 0; color: var(--soft); text-align: center; }
+.stuck { display: grid; justify-items: start; gap: 12px; padding: calc(64px + var(--top)) var(--side) 40px; }
 .phone { visibility: hidden; }
 
 /* ---- 版面：手機一次看一頁，電腦左邊是頁面、右邊是地圖 ---- */
@@ -58,6 +59,7 @@ button.wide + .hint { margin-top: 14px; }
 #view { flex: 1; overflow: hidden auto; outline: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #cdc8ba transparent; }
 #sync { margin: 0; padding: calc(8px + var(--top)) var(--side) 8px; background: var(--dawn); color: #6d3206; font-size: 14px; }
 #sync:empty { display: none; }
+#sync .link { padding: 0 4px; color: inherit; font-weight: 700; }
 #sync:not(:empty) + #view { --top: 0px; }
 #tabs { grid-area: 2 / 1; z-index: 4; display: flex; padding: 8px 8px calc(8px + var(--bottom)); background: var(--card); border-radius: 26px 26px 0 0; margin-top: -22px; box-shadow: 0 -6px 26px #1d2a2217; }
 #tabs button { flex: 1; flex-direction: column; gap: 3px; min-height: 58px; padding: 0; border-radius: 18px; background: none; color: var(--soft); font-size: 13px; line-height: 1.3; }

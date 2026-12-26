@@ -24,11 +24,11 @@ $('[data-act=online]').hidden = !map.online;
 $('[data-act=locate]').hidden = hosted || !navigator.geolocation;
 
 /* ---------- 畫面 ---------- */
-const view = $('#view'), scrolls = new Map(); let status = ''; // 最上面那一條：連線和存檔的狀況
+const view = $('#view'), strip = $('#sync'), scrolls = new Map(); let status = '', newer = null; // 最上面那一條：連線和存檔的狀況，或是有新版本
 const VIEWS = { home: homeView, map: () => '', peaks: peaksView, log: logView, prep: prepView };
 function render(back) {
   const app = $('#app'), tab = ui.tab === 'map' && !isPhone() ? 'home' : ui.tab, peak = byId.get(ui.peak), track = state.tracks.get(ui.track), plan = ui.plan === 'new' ? 'new' : planNow(ui.plan), detail = !!(peak || track || plan);
-  app.dataset.tab = tab; app.classList.toggle('detail', detail); if ($('#sync').textContent !== status) $('#sync').textContent = status;
+  app.dataset.tab = tab; app.classList.toggle('detail', detail); if (strip.dataset.key !== status + !!newer) { strip.dataset.key = status + !!newer; strip.innerHTML = status || (newer ? '網站有新版本。<button class="link" data-act="renew">換上新版</button>' : ''); }
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
   // 重畫時保留還沒送出的欄位、游標和捲動位置
   const keep = [...view.querySelectorAll('input[id],textarea[id],select[id]')].filter(e => !e.matches('[data-live]')).map(e => [e.id, e.value]), field = document.activeElement, f = field?.id, caret = field?.selectionStart, top = view.scrollTop;
@@ -181,6 +181,7 @@ const acts = {
     catch (e) { guardErr(e); } finally { b.disabled = false; }
   },
   import() { $('#backupfile').click(); },
+  renew() { newer?.postMessage('renew'); },
   gpx(b) { const t = state.tracks.get(b.dataset.id); download(safeName(t.name) + '.gpx', toGpx(t.name, t.segs.map(decode)), 'application/gpx+xml'); },
   replay(b) { openReplay(state.tracks.get(b.dataset.id)); },
   closeReplay, play() { replay?.toggle(); },
@@ -489,18 +490,37 @@ init(s => {
 });
 render(); refreshMap();
 
-/* ---------- 放在 claude.ai 時，換上新版會重新載入頁面：記住正在看的地方和打到一半的字 ---------- */
+/* ---------- 換上新版會重新載入頁面：記住正在看的地方和打到一半的字 ---------- */
 const hot = window.claude?.hot, KEEP = ['tab', 'peak', 'track', 'plan', 'part', 'setup', 'kind', 'show', 'sort', 'q', 'log', 'year', 'month', 'day', 'prep'];
 let again = 0; // 沒有人操作卻一直重新載入時，就不再還原，免得卡住
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { again = 0; }, true);
-hot?.snapshot?.(() => ({ n: again + 1, at: Object.fromEntries(KEEP.map(k => [k, ui[k]])), top: view.scrollTop,
-  text: [...view.querySelectorAll('input[id]:not([type=checkbox]),textarea[id],select[id]')].map(e => [e.id, e.value]) }));
-hot?.ready?.(d => {
+const snap = () => ({ n: again + 1, at: Object.fromEntries(KEEP.map(k => [k, ui[k]])), top: view.scrollTop,
+  text: [...view.querySelectorAll('input[id]:not([type=checkbox]),textarea[id],select[id]')].map(e => [e.id, e.value]) });
+function restore(d) {
   again = d?.n | 0; if (!d?.at || again > 8) return;
   for (const k of KEEP) if (k in d.at) ui[k] = d.at[k];
   render(); refreshMap();
   for (const [id, v] of d.text ?? []) { const e = document.getElementById(id); if (e && view.contains(e)) e.value = v; }
   view.scrollTop = d.top ?? 0;
-});
+}
+hot?.snapshot?.(snap); hot?.ready?.(restore);
 matchMedia('(max-width: 820px)').addEventListener('change', () => { render(); map.map.invalidateSize(); });
-if (!hosted && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* ---------- 換新版：sw.js 在背後把新版整份下載好才通知。剛打開、還沒碰畫面就直接換；已經在用就先問 ---------- */
+if (!hosted && 'serviceWorker' in navigator && location.protocol === 'https:') {
+  const sw = navigator.serviceWorker, BACK = 'baiyue.back'; let idle = true;
+  for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, () => { idle = false; }, { capture: true, once: true, passive: true });
+  try { const d = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); if (d) ready.then(() => restore(d)); } catch { /* 無痕模式 */ }
+  let had = !!sw.controller; // 第一次來的時候，背景程式裝好也會通知，那次不用重新載入
+  sw.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }
+    try { sessionStorage.setItem(BACK, JSON.stringify(snap())); } catch { /* 無痕模式 */ }
+    location.reload();
+  });
+  sw.register('sw.js').then(reg => {
+    const offer = () => { if (!reg.waiting || !sw.controller) return; newer = reg.waiting; if (idle) acts.renew(); else draw(); };
+    const watch = () => reg.installing?.addEventListener('statechange', offer);
+    offer(); watch(); reg.addEventListener('updatefound', watch);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+window.awake = true; try { sessionStorage.removeItem('baiyue.again'); } catch { /* 無痕模式 */ } // 給 boot.js 看：順利打開了

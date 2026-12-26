@@ -35,6 +35,16 @@ python3 -m http.server 8000   # 然後打開 http://localhost:8000
 
 也可以直接放到 GitHub Pages、Netlify 這類免費的靜態網站空間，不需要任何建置步驟。
 
+## 改了檔案之後
+
+推上 GitHub 或放進 NAS 之前，要跑一次：
+
+```bash
+python3 tools/release.py
+```
+
+它把每個檔案的指紋寫進 `sw.js`。看過網站的裝置靠這份清單知道有新版，在背後整份下載好、核對過，才一次換上：剛打開、還沒碰畫面就直接換；正在用的話，最上面會出現「網站有新版本」。**忘了跑，看過網站的裝置會一直停在舊版。** 不確定有沒有漏掉，用 `python3 tools/release.py --check` 檢查。
+
 ## 裝在 Synology NAS（紀錄存在自己家）
 
 1. 在 GitHub 按 **Code → Download ZIP**，解壓縮後把資料夾改名為 `baiyue`。

@@ -68,3 +68,4 @@ function load() {
 }
 addEventListener('hashchange', () => location.reload());
 load();
+window.awake = true; try { sessionStorage.removeItem('baiyue.again'); } catch { /* 無痕模式 */ } // 給 boot.js 看：順利打開了

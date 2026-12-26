@@ -131,6 +131,53 @@ label { display: block; font-size: 14px; color: var(--soft); margin: 12px 0 4px;
 .ribbons .on i { background: var(--flag); }
 .ribbons .on span { color: var(--rose); }
 
+/* 照片 */
+.thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.thumbs:empty { display: none; }
+.thumbs button, .card .thumbs button[type=button] { position: relative; width: 76px; height: 76px; padding: 0; margin: 0; border: 0; overflow: hidden; background: var(--bamboo); }
+.thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumbs span { position: absolute; inset: auto 0 0; background: #12372fd9; color: #fff; font-size: 13px; }
+#photo { width: min(900px, calc(100vw - 24px)); padding: 14px; }
+#photo img { display: block; max-width: 100%; max-height: calc(100dvh - 200px); margin: 0 auto 12px; }
+#photo p { margin: 0; }
+#photo b { font: 400 24px/1.2 var(--kai); margin-right: 6px; }
+
+/* 日曆與年度回顧 */
+.yearnav { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px; }
+.yearnav h2 { font-size: 40px; color: var(--fir); }
+.yearnav button { width: 48px; padding: 0; font-size: 24px; }
+.months { display: grid; grid-template-columns: repeat(12, 1fr); border-bottom: 1px solid var(--line); }
+.months button { display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 4px; height: 82px; padding: 0 0 4px; border: 0; border-radius: 0; background: none; font-size: 14px; color: var(--soft); }
+.months i { width: 60%; background: var(--rose); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.months [aria-pressed=true] { color: var(--fir); font-weight: 700; background: var(--bamboo); }
+.grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 16px; }
+.wk { text-align: center; font-size: 13px; color: var(--soft); }
+.day { position: relative; aspect-ratio: 1; min-height: 0; padding: 4px 6px; border: 0; border-radius: 4px; font-size: 14px; line-height: 1.3; text-align: left; color: var(--soft); background: none; overflow: hidden; }
+.day b, .day i { position: relative; display: block; font-style: normal; }
+.day i { font-size: 13px; }
+.day.top, .day.top:hover { background: var(--rose); color: #fff; }
+.day.walk, .day.walk:hover { background: var(--flag); color: #2b2100; }
+.day img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.55); }
+.day.today { box-shadow: inset 0 0 0 2px var(--fir); }
+.day[aria-pressed=true] { outline: 3px solid var(--fir); outline-offset: 1px; }
+.recs .chips { margin: 6px 0; }
+.recs .chips li { display: block; padding: 0; border: 0; }
+.recs .link { min-height: 44px; margin-right: 14px; text-align: left; overflow-wrap: anywhere; }
+#poster { display: block; width: 100%; aspect-ratio: 1080 / 1310; background: var(--sea); }
+#poster[height] { aspect-ratio: auto; }
+.facts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 46px; border-top: 1px solid var(--line); }
+.facts dt { color: var(--soft); flex: none; }
+.facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* 裝備清單 */
+.gearhead { margin-top: 18px; }
+.gear li { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
+.gear .check { flex: 1; }
+.gear .check:has(:checked) span { color: var(--soft); text-decoration: line-through; }
+.addgear input { flex: 1 1 160px; }
+.addgear button { flex: 0 0 auto; }
+.ready { background: var(--flag); color: #2b2100; padding: 10px 14px; }
+
 /* 對話框、通知、3D */
 dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); border: 0; border-radius: 8px; padding: 22px; color: inherit; }
 dialog::backdrop { background: #12372fa8; }

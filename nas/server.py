@@ -7,7 +7,7 @@ SITE = os.environ.get('SITE_DIR', '/site')
 DATA = os.environ.get('DATA_DIR', '/data')
 GUARD_URL = os.environ.get('GUARD_URL', '')  # 給家人的留守頁網址（要是外面打得開的）
 MAX_BODY = 20_000_000
-ROUTE = re.compile(r'^/api/(checkins|tracks)/([a-z0-9]{1,40})$')
+ROUTE = re.compile(r'^/api/(checkins|tracks|photos|lists)/([a-z0-9]{1,40})$')
 # 只公開網站需要的檔案，不會把 .git、nas/ 之類的送出去
 PUBLIC = re.compile(r'^/(|index\.html|guard\.html|icon\.svg|manifest\.webmanifest|sw\.js|(css|js|vendor|assets)/[\w./-]+)$')
 
@@ -41,11 +41,18 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(200, {'app': 'baiyue', 'guardUrl': GUARD_URL})
         if path == '/api/records':
             with lock:
-                rows = db.execute('SELECT kind, body FROM records WHERE deleted = 0').fetchall()
-            out = {'checkins': [], 'tracks': []}
+                rows = db.execute("SELECT kind, body FROM records WHERE deleted = 0 AND kind != 'photos'").fetchall()
+                photos = db.execute("SELECT id FROM records WHERE deleted = 0 AND kind = 'photos'").fetchall()
+            # 照片很大，這裡只給編號，需要時再一張一張拿
+            out = {'checkins': [], 'tracks': [], 'lists': [], 'photoIds': [r[0] for r in photos]}
             for kind, body in rows:
                 out[kind].append(json.loads(body))
             return self.reply(200, out)
+        m = ROUTE.match(path)
+        if m and m[1] == 'photos':
+            with lock:
+                row = db.execute("SELECT body FROM records WHERE deleted = 0 AND kind = 'photos' AND id = ?", (m[2],)).fetchone()
+            return self.reply(200, json.loads(row[0])) if row else self.reply(404, {'error': 'not found'})
         if not PUBLIC.match(path) or '..' in path or path.endswith('/') and path != '/':
             return self.send_error(404)
         super().do_GET()

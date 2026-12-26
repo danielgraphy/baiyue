@@ -1,10 +1,13 @@
 import { PEAKS } from './peaks.js';
-import { state, init, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, guardUrl } from './store.js';
+import { state, init, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, guardUrl, photoSrc } from './store.js';
 import { parseGpx, fillElevation, analyze, findSummits, compact, encode, decode, toGpx, SURE } from './gpx.js';
 import { dist } from './geo.js';
 import { summarize, ACHIEVEMENTS, twDate } from './achievements.js';
 import { createMap } from './map.js';
 import { packPlan, when } from './guardlink.js';
+import { shrink } from './photos.js';
+import { byDay, yearSummary, drawPoster } from './calendar.js';
+import { GROUPS, defaultGear } from './gear.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -15,7 +18,7 @@ const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
 const byId = new Map(PEAKS.map(p => [p.id, p]));
 const remember = { get(k, d) { try { return JSON.parse(localStorage.getItem('baiyue.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('baiyue.' + k, JSON.stringify(v)); } catch { /* 無痕模式 */ } } };
 
-const ui = { tab: 'map', peak: null, track: null, kind: remember.get('kind', 'big'), show: 'all', sort: 'no', q: '', confirm: null };
+const ui = { tab: 'map', peak: null, track: null, kind: remember.get('kind', 'big'), show: 'all', sort: 'no', q: '', confirm: null, cal: 'month', year: null, month: null, day: null, prep: remember.get('prep', 'guard'), edit: false };
 const isPhone = () => matchMedia('(max-width: 820px)').matches;
 let sum = summarize(state.checkins, state.tracks), unlocked = null;
 
@@ -31,16 +34,18 @@ function render() {
   app.dataset.tab = tab; app.classList.toggle('sheet', !!(ui.peak || ui.track));
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
   // 重畫時保留還沒送出的欄位、游標和捲動位置
-  const keep = [...view.querySelectorAll('input[id],textarea[id],select[id]')].map(e => [e.id, e.value]), f = document.activeElement?.id, caret = document.activeElement?.selectionStart, top = view.scrollTop, key = [tab, ui.peak, ui.track].join();
+  const keep = [...view.querySelectorAll('input[id],textarea[id],select[id]')].map(e => [e.id, e.value]), f = document.activeElement?.id, caret = document.activeElement?.selectionStart, top = view.scrollTop, key = [tab, ui.peak, ui.track, tab === 'cal' && ui.cal, tab === 'guard' && ui.prep].join();
   view.innerHTML = ui.peak ? peakView(byId.get(ui.peak)) : ui.track && state.tracks.has(ui.track) ? trackView(state.tracks.get(ui.track))
-    : ({ map: () => '', peaks: peaksView, tracks: tracksView, awards: awardsView, guard: guardView })[tab]();
+    : ({ map: () => '', peaks: peaksView, tracks: tracksView, cal: calView, awards: awardsView, guard: () => seg('prep', ui.prep, { guard: '留守計畫', gear: '裝備清單' }) + (ui.prep === 'gear' ? gearView() : guardView()) })[tab]();
   if (view.dataset.key === key) {
     for (const [id, v] of keep) { const e = document.getElementById(id); if (e && view.contains(e)) e.value = v; }
     const e = f && document.getElementById(f); if (e && view.contains(e)) { e.focus({ preventScroll: true }); try { e.setSelectionRange(caret, caret); } catch { /* 日期欄位沒有游標 */ } }
     view.scrollTop = top;
   } else view.scrollTop = 0;
   view.dataset.key = key;
+  const poster = $('#poster'); if (poster) paintPoster(poster);
 }
+const seg = (act, on, o) => `<div class="seg" role="group">${Object.entries(o).map(([k, v]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${k === on}">${v}</button>`).join('')}</div>`;
 const refreshMap = () => map.update({ done: sum.done, tracks: [...state.tracks.values()], activeTrack: ui.track, focus: ui.peak });
 
 function ridge(kind) {
@@ -79,10 +84,16 @@ function peakView(p) {
     ${p.county || p.note ? `<p>${[p.county && p.county + '。', p.note].filter(Boolean).map(esc).join('')}</p>` : ''}
     <form id="checkin" class="card"><label for="c-date">登頂日期</label><input id="c-date" type="date" required max="${today()}" value="${today()}">
       <label for="c-note">想記下的事（可不填）</label><textarea id="c-note" rows="2" maxlength="500" placeholder="天氣、同伴、心情"></textarea>
+      <button type="button" data-act="addphoto" data-id="">加照片</button><div class="thumbs" id="shots">${shotRow()}</div>
       <button class="solid wide">登頂打卡</button></form>
-    ${recs.length ? `<h3>登頂紀錄</h3><ul class="recs">${recs.map(c => `<li><div><b>${esc(c.date.replace(/-/g, '/'))}</b>${c.note ? `<p class="pre">${esc(c.note)}</p>` : ''}${c.trackId && state.tracks.has(c.trackId) ? `<button class="link" data-track="${esc(c.trackId)}">看這次的軌跡</button>` : ''}</div>${delBtn('checkins', c.id)}</li>`).join('')}</ul>` : ''}
+    ${recs.length ? `<h3>登頂紀錄</h3><ul class="recs">${recs.map(c => `<li><div><b>${esc(c.date.replace(/-/g, '/'))}</b>${c.note ? `<p class="pre">${esc(c.note)}</p>` : ''}${c.trackId && state.tracks.has(c.trackId) ? `<button class="link" data-track="${esc(c.trackId)}">看這次的軌跡</button>` : ''}${thumbs(c.id)}<button class="link" data-act="addphoto" data-id="${esc(c.id)}">加照片</button></div>${delBtn('checkins', c.id)}</li>`).join('')}</ul>` : ''}
     <p class="hint">座標 ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)} <a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">在 Google 地圖開啟</a></p>`;
 }
+const photosOf = id => [...state.photos.values()].filter(p => p.checkinId === id).sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+const thumbs = id => { const l = photosOf(id); return l.length ? `<div class="thumbs">${l.map((p, i) => `<button data-act="photo" data-id="${esc(p.id)}" aria-label="放大第 ${i + 1} 張照片"><img src="${esc(photoSrc(p))}" alt="" loading="lazy"></button>`).join('')}</div>` : ''; };
+let shots = []; // 打卡前先選好的照片
+const shotRow = () => shots.map((s, i) => `<button type="button" data-act="dropshot" data-i="${i}" aria-label="拿掉第 ${i + 1} 張照片"><img src="${s.url}" alt=""><span>拿掉</span></button>`).join('');
+const clearShots = () => { shots.forEach(s => URL.revokeObjectURL(s.url)); shots = []; };
 const delBtn = (kind, id, text = '刪除') => `<button class="del" data-act="del" data-kind="${kind}" data-id="${esc(id)}">${ui.confirm === id ? '再按一次確定刪除' : text}</button>`;
 
 function tracksView() {
@@ -91,7 +102,7 @@ function tracksView() {
     ${list.length ? `<dl class="stats"><div><dt>總距離</dt><dd>${km(sum.km * 1000)}<small> 公里</small></dd></div><div><dt>總爬升</dt><dd>${fmt(sum.up)}<small> 公尺</small></dd></div><div><dt>撥開雲海</dt><dd>${fmt(sum.area)}<small> 平方公里</small></dd></div></dl>
     <ul class="list tracks">${list.map(t => `<li><button data-track="${esc(t.id)}"><span class="nm">${esc(t.name)}<small>${t.date ? esc(t.date.replace(/-/g, '/')) : '沒有日期'}</small></span><span class="el">${km(t.stats.dist)} 公里<small>爬升 ${fmt(t.stats.up)} 公尺</small></span></button></li>`).join('')}</ul>`
     : `<p class="hint">還沒有軌跡。從健行筆記、Garmin、Strava、OruxMaps 等 App 匯出 GPX 檔，再上傳到這裡。</p>`}
-    <h3>備份</h3><p class="hint">${state.mode === 'nas' ? '紀錄存在你的 NAS，每台裝置看到的都一樣。NAS 也可能故障，建議偶爾另外存一份備份檔。' : hosted ? '紀錄會存在這個私人頁面，手機和電腦看到的一樣。也可以另外存一份備份檔。' : '紀錄只存在這台裝置的瀏覽器裡，清除瀏覽資料就會不見。換手機或電腦前，記得先下載備份。'}</p>
+    <h3>備份</h3><p class="hint">${state.mode === 'nas' ? '紀錄存在你的 NAS，每台裝置看到的都一樣。NAS 也可能故障，建議偶爾另外存一份備份檔。' : hosted ? '紀錄會存在這個私人頁面，手機和電腦看到的一樣。也可以另外存一份備份檔。' : '紀錄只存在這台裝置的瀏覽器裡，清除瀏覽資料就會不見。換手機或電腦前，記得先下載備份。'}備份檔包含照片和裝備清單。</p>
     <div class="row"><button data-act="export">下載備份</button><button data-act="import">還原備份</button></div>`;
 }
 
@@ -125,6 +136,66 @@ function awardsView() {
   }).join('')}</ul>`).join('');
 }
 
+/* ---------- 日曆與年度回顧 ---------- */
+const slash = d => d.replace(/-/g, '/'), pad = n => String(n).padStart(2, '0');
+function calView() {
+  const days = byDay(state.checkins, state.tracks), last = [...days.keys()].pop() ?? today();
+  ui.year ??= +last.slice(0, 4); ui.month ??= +last.slice(5, 7);
+  const y = ui.year, inYear = [...days.values()].filter(d => +d.date.slice(0, 4) === y), per = Array.from({ length: 12 }, (_, i) => inYear.filter(d => +d.date.slice(5, 7) === i + 1).length);
+  const head = `${seg('cal', ui.cal, { month: '登山日曆', year: '年度回顧' })}
+    <div class="yearnav"><button data-act="year" data-v="-1" aria-label="前一年">‹</button><h2>${y}</h2><button data-act="year" data-v="1" aria-label="後一年" ${y >= +today().slice(0, 4) ? 'disabled' : ''}>›</button></div>`;
+  return head + (ui.cal === 'year' ? yearView(y) : monthView(y, ui.month, days, per));
+}
+function monthView(y, m, days, per) {
+  const ym = `${y}-${pad(m)}`, lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), len = new Date(Date.UTC(y, m, 0)).getUTCDate(), hi = Math.max(1, ...per);
+  const cells = Array.from({ length: len }, (_, i) => {
+    const d = `${ym}-${pad(i + 1)}`, r = days.get(d), t = d === today() ? ' today' : ''; if (!r) return `<span class="day${t}">${i + 1}</span>`;
+    const n = r.checkins.length, pic = r.checkins.flatMap(c => photosOf(c.id))[0];
+    return `<button class="day ${n ? 'top' : 'walk'}${t}" data-act="day" data-v="${d}" aria-pressed="${ui.day === d}" aria-label="${m} 月 ${i + 1} 日，${n ? `登頂 ${n} 座` : '有走路線'}">${pic ? `<img src="${esc(photoSrc(pic))}" alt="">` : ''}<b>${i + 1}</b>${n ? `<i>${n} 座</i>` : ''}</button>`;
+  }).join('');
+  const show = [...days.values()].filter(d => ui.day ? d.date === ui.day : d.date.startsWith(ym)).reverse();
+  return `<div class="months" role="group" aria-label="月份">${per.map((n, i) => `<button data-act="month" data-v="${i + 1}" aria-pressed="${m === i + 1}" aria-label="${i + 1} 月，${n} 天"><i style="height:${n ? 8 + n / hi * 40 : 2}px"></i>${i + 1}</button>`).join('')}</div>
+    <h3>${m} 月</h3><div class="grid">${[...'日一二三四五六'].map(w => `<span class="wk">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${cells}</div>
+    ${show.length ? `<ul class="recs">${show.map(d => `<li><div><b>${slash(d.date)}</b>
+      ${d.checkins.length ? `<ul class="chips">${d.checkins.map(c => `<li><button data-peak="${c.peakId}">${byId.get(c.peakId).name}</button></li>`).join('')}</ul>` : ''}
+      ${d.checkins.map(c => (c.note ? `<p class="pre">${esc(c.note)}</p>` : '') + thumbs(c.id)).join('')}
+      ${d.tracks.map(t => `<button class="link" data-track="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div></li>`).join('')}</ul>`
+    : `<p class="empty">這個月沒有登山紀錄。</p>`}`;
+}
+function yearView(y) {
+  const s = yearSummary(y, state.checkins, state.tracks), p = yearSummary(y - 1, state.checkins, state.tracks), diff = s.ids.length - p.ids.length;
+  if (!s.days) return `<p class="empty">${y} 年還沒有登山紀錄。</p>`;
+  return `<canvas id="poster" role="img" aria-label="${y} 年度回顧：登頂 ${s.ids.length} 座，${s.days} 天在山上，${km(s.dist)} 公里，爬升 ${fmt(s.up)} 公尺"></canvas>
+    <div class="row"><button class="solid" data-act="poster">${canShare() ? '分享圖片' : '下載圖片'}</button></div>
+    <dl class="facts"><div><dt>第一次登上的山</dt><dd>${s.fresh} 座</dd></div>
+      ${p.days ? `<div><dt>和 ${y - 1} 年比</dt><dd>${diff ? `${diff > 0 ? '多' : '少'} ${Math.abs(diff)} 座` : '一樣多'}</dd></div>` : ''}
+      ${s.top ? `<div><dt>最高的山</dt><dd><button class="link" data-peak="${s.top.id}">${s.top.name}</button></dd></div>` : ''}
+      ${s.longest ? `<div><dt>最長的路線</dt><dd><button class="link" data-track="${esc(s.longest.id)}">${esc(s.longest.name)}</button>，${km(s.longest.stats.dist)} 公里</dd></div>` : ''}</dl>`;
+}
+const canShare = () => { try { return !hosted && isPhone() && navigator.canShare({ files: [new File([''], 'a.png', { type: 'image/png' })] }); } catch { return false; } };
+function paintPoster(canvas) {
+  const s = yearSummary(ui.year, state.checkins, state.tracks);
+  // 每次登頂先放一張，不夠四張再用其他的補
+  const sets = s.list.sort((a, b) => a.date < b.date ? -1 : 1).map(c => photosOf(c.id)), pics = [...sets.flatMap(l => l.slice(0, 1)), ...sets.flatMap(l => l.slice(1))];
+  drawPoster(canvas, s, pics.map(photoSrc)).catch(console.error);
+}
+
+/* ---------- 裝備清單 ---------- */
+let gear = null, gearBusy = 0, gearQ = Promise.resolve();
+const gearNow = () => gearBusy ? gear : state.lists.get('gear') ?? defaultGear();
+function setGear(f) { // 連續勾選時依序存，畫面以最新的為準
+  gear = structuredClone(gearNow()); delete gear.unsynced; f(gear); gearBusy++; render();
+  gearQ = gearQ.then(() => save('lists', gear)).catch(guardErr).finally(() => { gearBusy--; render(); });
+}
+function gearView() {
+  const g = gearNow(), use = g.items.filter(i => i.g === 0 || g.night), on = use.filter(i => i.on).length;
+  return `<div class="gearhead"><p class="lead"><b>${on}</b> / ${use.length} 樣準備好了</p>${seg('night', g.night ? '1' : '0', { 0: '當天來回', 1: '過夜' })}</div>
+    ${on === use.length && on ? '<p class="ready">都帶齊了，路上小心！</p>' : ''}
+    ${GROUPS.slice(0, g.night ? 2 : 1).map((n, k) => `<h3>${n}</h3><ul class="gear">${use.filter(i => i.g === k).map(i => `<li><label class="check"><input type="checkbox" id="k-${esc(i.id)}" data-gear="${esc(i.id)}" ${i.on ? 'checked' : ''}><span>${esc(i.name)}</span></label>${ui.edit ? `<button class="del" data-act="ungear" data-id="${esc(i.id)}" aria-label="移除 ${esc(i.name)}">移除</button>` : ''}</li>`).join('')}</ul>
+      <form class="row addgear" data-g="${k}"><input id="add-${k}" maxlength="40" required placeholder="加一樣裝備" aria-label="加到「${n}」"><button>加入</button></form>`).join('')}
+    <div class="row"><button data-act="uncheck">全部取消勾選</button><button data-act="edit" aria-pressed="${ui.edit}">${ui.edit ? '完成' : '移除項目'}</button></div>`;
+}
+
 const F = { title: '', team: '', phone: '', go: '', back: '', alarm: '', plan: '', track: '' };
 let guardForm = { ...F, ...remember.get('guard', {}) }, guardPos = null;
 function guardView() {
@@ -145,7 +216,7 @@ function guardView() {
 }
 
 /* ---------- 動作 ---------- */
-function openPeak(id) { ui.peak = id; ui.track = null; ui.confirm = null; render(); refreshMap(); const p = byId.get(id); map.flyTo(p.lat, p.lng, isPhone() ? innerHeight * .5 : 0); }
+function openPeak(id) { if (ui.peak !== id) clearShots(); ui.peak = id; ui.track = null; ui.confirm = null; render(); refreshMap(); const p = byId.get(id); map.flyTo(p.lat, p.lng, isPhone() ? innerHeight * .5 : 0); }
 function openTrack(id) { ui.track = id; ui.peak = null; ui.confirm = null; if (!isPhone() || ui.tab !== 'map') ui.tab = 'tracks'; render(); refreshMap(); map.fitTrack(state.tracks.get(id), isPhone() ? innerHeight * .5 : 0); }
 function go(tab) { ui.tab = tab; ui.peak = ui.track = ui.confirm = null; render(); refreshMap(); }
 
@@ -173,6 +244,31 @@ const position = () => new Promise((ok, no) => navigator.geolocation.getCurrentP
 const acts = {
   back() { ui.peak = ui.track = ui.confirm = null; render(); refreshMap(); },
   kind(b) { ui.kind = b.dataset.v; remember.set('kind', ui.kind); render(); map.setKind(ui.kind); },
+  cal(b) { ui.cal = b.dataset.v; render(); },
+  year(b) { ui.year += +b.dataset.v; ui.day = null; const m = [...byDay(state.checkins, state.tracks).keys()].filter(d => +d.slice(0, 4) === ui.year).pop(); if (m) ui.month = +m.slice(5, 7); render(); },
+  month(b) { ui.month = +b.dataset.v; ui.day = null; render(); },
+  day(b) { ui.day = ui.day === b.dataset.v ? null : b.dataset.v; render(); },
+  poster() {
+    $('#poster').toBlob(async blob => {
+      const name = `撥雲見山-${ui.year}.png`;
+      if (!blob) return toast('圖片做不出來，請再試一次。');
+      if (canShare()) try { return await navigator.share({ files: [new File([blob], name, { type: 'image/png' })] }); } catch (e) { if (e.name === 'AbortError') return; }
+      download(name, blob, 'image/png');
+    }, 'image/png');
+  },
+  prep(b) { ui.prep = b.dataset.v; remember.set('prep', ui.prep); render(); },
+  night(b) { setGear(g => { g.night = b.dataset.v === '1'; }); },
+  uncheck() { setGear(g => g.items.forEach(i => { i.on = false; })); },
+  ungear(b) { setGear(g => { g.items = g.items.filter(i => i.id !== b.dataset.id); }); },
+  edit() { ui.edit = !ui.edit; render(); },
+  addphoto(b) { ui.photoFor = b.dataset.id; $('#photofile').click(); },
+  dropshot(b) { URL.revokeObjectURL(shots.splice(+b.dataset.i, 1)[0].url); $('#shots').innerHTML = shotRow(); },
+  photo(b) { showPhoto(b.dataset.id); },
+  closePhoto() { $('#photo').close(); },
+  async delphoto(b) {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '再按一次確定刪除'; return; }
+    try { await remove('photos', b.dataset.id); $('#photo').close(); toast('已刪除照片'); } catch (e) { guardErr(e); }
+  },
   pick() { $('#gpxfile').click(); },
   clouds(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); map.setClouds(on); },
   online(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); map.setOnline(on); },
@@ -190,9 +286,13 @@ const acts = {
     const { kind, id } = b.dataset;
     if (ui.confirm !== id) { ui.confirm = id; b.textContent = '再按一次確定刪除'; return; }
     ui.confirm = null;
-    try { await remove(kind, id); if (kind === 'tracks') { ui.track = null; render(); refreshMap(); } toast('已刪除'); } catch (e) { guardErr(e); }
+    try { if (kind === 'checkins') for (const p of photosOf(id)) await remove('photos', p.id); await remove(kind, id); if (kind === 'tracks') { ui.track = null; render(); refreshMap(); } toast('已刪除'); } catch (e) { guardErr(e); }
   },
-  export() { download(`撥雲見山備份-${today()}.json`, exportAll(), 'application/json'); },
+  async export(b) {
+    b.disabled = true;
+    try { const { text, missed } = await exportAll(); if (missed) toast(`有 ${missed} 張照片讀不到，沒有放進備份。`, 8000); await download(`撥雲見山備份-${today()}.json`, text, 'application/json'); }
+    catch (e) { guardErr(e); } finally { b.disabled = false; }
+  },
   import() { $('#backupfile').click(); },
   gpx(b) { const t = state.tracks.get(b.dataset.id); download(safeName(t.name) + '.gpx', toGpx(t.name, t.segs.map(decode)), 'application/gpx+xml'); },
   replay(b) { openReplay(state.tracks.get(b.dataset.id)); },
@@ -211,6 +311,27 @@ document.addEventListener('click', e => {
 view.addEventListener('input', e => {
   if (['q', 'show', 'sort'].includes(e.target.id)) { ui[e.target.id] = e.target.value; $('#peaklist').innerHTML = peakRows(); }
   if (e.target.form?.id === 'guardform') readGuard();
+  if (e.target.dataset.gear) setGear(g => { const i = g.items.find(x => x.id === e.target.dataset.gear); if (i) i.on = e.target.checked; });
+});
+
+/* ---------- 照片 ---------- */
+function showPhoto(id) {
+  const p = state.photos.get(id), c = p && state.checkins.get(p.checkinId); if (!c) return;
+  const all = photosOf(c.id), i = all.indexOf(p), to = (k, t) => k && all.length > 1 ? `<button data-act="photo" data-id="${esc(k.id)}">${t}</button>` : '', dlg = $('#photo');
+  dlg.innerHTML = `<img src="${esc(photoSrc(p))}" alt="${esc(byId.get(c.peakId).name)}的照片"><p><b>${byId.get(c.peakId).name}</b> ${esc(slash(c.date))}</p>
+    <div class="row">${to(all[i - 1], '上一張')}${to(all[i + 1], '下一張')}<button class="del" data-act="delphoto" data-id="${esc(id)}">刪除</button><button class="solid" data-act="closePhoto">關閉</button></div>`;
+  if (!dlg.open) dlg.showModal();
+}
+const addPhoto = (checkinId, { blob, w, h }) => save('photos', { id: newId(), checkinId, w, h, blob, created: Date.now() });
+$('#photofile').addEventListener('change', async e => {
+  const files = [...e.target.files], to = ui.photoFor, peak = ui.peak; e.target.value = ''; if (!files.length) return;
+  toast('正在縮小照片…', 60000); let n = 0, bad = null;
+  for (const f of files) try {
+    const s = await shrink(f);
+    if (to) { await addPhoto(to, s); n++; }
+    else if (ui.peak === peak) { shots.push({ ...s, url: URL.createObjectURL(s.blob) }); n++; const box = $('#shots'); if (box) box.innerHTML = shotRow(); }
+  } catch (err) { bad = err; }
+  if (bad) guardErr(bad); else toast(to ? `加了 ${n} 張照片` : `選了 ${n} 張，按「登頂打卡」一起存`);
 });
 
 document.addEventListener('submit', async e => {
@@ -218,12 +339,13 @@ document.addEventListener('submit', async e => {
   const f = e.target, btn = e.submitter;
   if (f.id === 'checkin') {
     const p = byId.get(ui.peak), date = $('#c-date').value, note = $('#c-note').value.trim();
-    if ([...state.checkins.values()].some(c => c.peakId === p.id && c.date === date)) return toast('這一天已經打過卡了');
+    if ([...state.checkins.values()].some(c => c.peakId === p.id && c.date === date)) return toast(shots.length ? '這一天已經打過卡了，照片請加在下面的紀錄裡。' : '這一天已經打過卡了');
     btn.disabled = true;
-    try { $('#c-note').value = ''; await save('checkins', { id: newId(), peakId: p.id, date, note, created: Date.now() }); if (!celebrate()) toast(`${p.name}，登頂！`); }
+    try { $('#c-note').value = ''; const id = newId(); await save('checkins', { id, peakId: p.id, date, note, created: Date.now() }); const mine = shots; shots = []; for (const s of mine) { await addPhoto(id, s); URL.revokeObjectURL(s.url); } render(); if (!celebrate()) toast(`${p.name}，登頂！`); }
     catch (err) { $('#c-note').value = note; guardErr(err); } finally { btn.disabled = false; }
   }
   if (f.id === 'rename') try { await save('tracks', { ...state.tracks.get(ui.track), name: $('#t-name').value.trim() || '未命名' }); toast('已改名'); } catch (err) { guardErr(err); }
+  if (f.classList.contains('addgear')) { const box = f.querySelector('input'), name = box.value.trim(); box.value = ''; if (name) setGear(g => g.items.push({ id: newId(), g: +f.dataset.g, name, on: false })); }
   if (f.id === 'guardform') sendGuard(btn.dataset.v);
   if (f.id === 'reviewform') saveReview(btn);
 });
@@ -327,7 +449,7 @@ async function openReplay(t) {
 }
 function closeReplay() { replay?.dispose(); replay = null; $('#stage').innerHTML = ''; $('#replay').hidden = true; $('#app').inert = false; replayBack?.focus?.(); }
 $('#r-seek').addEventListener('input', e => replay?.seek(e.target.value / 1000));
-addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#replay').hidden) closeReplay(); else if (!$('#review').open && (ui.peak || ui.track)) acts.back(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#replay').hidden) closeReplay(); else if (!document.querySelector('dialog[open]') && (ui.peak || ui.track)) acts.back(); } });
 
 /* ---------- 成就通知 ---------- */
 function celebrate() {
@@ -342,8 +464,8 @@ onChange(() => {
   render(); refreshMap();
 });
 init(s => {
-  $('#sync').textContent = { nas: '', offline: '現在連不上 NAS，顯示的是上次的紀錄', pending: `還有 ${waiting()} 筆等著傳到 NAS`, loading: '正在讀取紀錄…', synced: '', local: '', error: hosted ? '沒連上雲端，新紀錄先存在這台裝置' : '這個瀏覽器不能存紀錄' }[s];
-  if (s !== 'loading' && (hosted || unlocked === null)) celebrate(); // 記下開啟時已有的成就
+  $('#sync').textContent = { nas: '', offline: '現在連不上 NAS，顯示的是上次的紀錄', pending: `還有 ${waiting()} 筆等著傳到 NAS`, loading: '正在讀取紀錄…', blocked: '請先關掉其他開著這個網站的分頁', synced: '', local: '', error: hosted ? '沒連上雲端，新紀錄先存在這台裝置' : '這個瀏覽器不能存紀錄' }[s];
+  if (s !== 'loading' && s !== 'blocked' && (hosted || unlocked === null)) celebrate(); // 記下開啟時已有的成就
 });
 map.setKind(ui.kind); render(); refreshMap();
 matchMedia('(max-width: 820px)').addEventListener('change', () => { render(); map.map.invalidateSize(); });

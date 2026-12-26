@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>撥雲見山</title>
-<meta name="claude:search" content="台灣百岳與小百岳打卡網站。地圖上的雲海會沿著走過的路線散開；可以上傳 GPX、自動辨識登頂的山、用 3D 地形回顧路線、解鎖 50 個成就，並準備留守訊息。又名百岳打卡、登山紀錄、迷霧地圖。">
+<meta name="claude:search" content="台灣百岳與小百岳打卡網站。地圖上的雲海會沿著走過的路線散開；可以上傳 GPX、自動辨識登頂的山、用 3D 地形回顧路線、解鎖 50 個成就，替每次登頂放照片、看登山日曆與年度回顧、檢查裝備清單，並準備留守訊息。又名百岳打卡、登山紀錄、迷霧地圖。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#12372f">
 <link rel="manifest" href="manifest.webmanifest">
@@ -33,14 +33,18 @@
     <button data-tab="map">地圖</button>
     <button data-tab="peaks">山岳</button>
     <button data-tab="tracks">軌跡</button>
+    <button data-tab="cal">日曆</button>
     <button data-tab="awards">成就</button>
-    <button data-tab="guard">留守</button>
+    <button data-tab="guard">行前</button>
   </nav>
 </div>
 
 <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" multiple hidden>
 <input type="file" id="backupfile" accept=".json,application/json" hidden>
 
+<input type="file" id="photofile" accept="image/*" multiple hidden>
+
+<dialog id="photo" aria-label="照片"></dialog>
 <dialog id="review" aria-labelledby="review-title"></dialog>
 
 <div id="replay" role="dialog" aria-modal="true" aria-label="3D 回顧" hidden>

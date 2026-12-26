@@ -35,7 +35,7 @@ const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 export async function drawPoster(canvas, s, photos) {
   const asset = f => new URL(`../assets/${f}`, import.meta.url).href;
   const W = 1080, MAP = 1060, LAND = 560, view = s.top && URL.createObjectURL(sceneFile(s.top.id, { w: W, h: LAND, top: 122, H: 270, box: '0 34 400 207' }));
-  const [relief, clouds, land, ...pics] = await Promise.all([load(asset('relief_main.webp')), load(asset('clouds_main.webp')), view ? load(view) : null, ...photos.slice(0, 4).map(load), document.fonts.load(`600 40px ${SERIF}`, '年登頂2').catch(() => {})]);
+  const [relief, clouds, land, ...pics] = await Promise.all([load(asset('relief_main.webp')), load(asset('clouds_main.webp')), view ? load(view) : null, ...photos.slice(0, 4).map(load), document.fonts.load(`900 40px ${SERIF}`, '年登頂2').catch(() => {})]);
   if (view) URL.revokeObjectURL(view);
   const shots = pics.filter(p => p?.naturalWidth), PH = shots.length ? 300 : 0;
   const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = W; c.height = MAP + LAND - 56 + PH;
@@ -58,15 +58,15 @@ export async function drawPoster(canvas, s, photos) {
   for (const [[x, y]] of dots) { g.beginPath(); g.arc(x, y, 10, 0, 7); g.fillStyle = '#f58a35'; g.strokeStyle = '#fff'; g.lineWidth = 7; g.stroke(); g.fill(); }
   g.restore();
   const text = (t, x, y, font, color, align = 'left') => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
-  text(String(s.year), 58, 196, `600 176px ${SERIF}`, '#1b2a20');
-  text('登頂', 64, 326, `600 48px ${SERIF}`, '#1b2a20');
-  g.font = `600 210px ${SERIF}`; const wide = g.measureText(String(s.ids.length)).width;
-  text(String(s.ids.length), 58, 512, g.font, '#1b2a20'); text('座', 74 + wide, 512, `600 52px ${SERIF}`, '#1b2a20');
-  [[s.days, '天在山上'], [fmt(s.dist / 1000), '公里'], [fmt(s.up), '公尺爬升']].filter(([v]) => String(v) !== '0').forEach(([v, l], i) => { const y = 648 + i * 128; text(String(v), 62, y, `600 70px ${SERIF}`, '#1b2a20'); text(l, 64, y + 44, `500 34px ${SANS}`, '#38503f'); });
+  text(String(s.year), 58, 196, `900 176px ${SERIF}`, '#1b2a20');
+  text('登頂', 64, 326, `900 48px ${SERIF}`, '#1b2a20');
+  g.font = `900 210px ${SERIF}`; const wide = g.measureText(String(s.ids.length)).width;
+  text(String(s.ids.length), 58, 512, g.font, '#1b2a20'); text('座', 74 + wide, 512, `900 52px ${SERIF}`, '#1b2a20');
+  [[s.days, '天在山上'], [fmt(s.dist / 1000), '公里'], [fmt(s.up), '公尺爬升']].filter(([v]) => String(v) !== '0').forEach(([v, l], i) => { const y = 648 + i * 128; text(String(v), 62, y, `900 70px ${SERIF}`, '#1b2a20'); text(l, 64, y + 44, `500 34px ${SANS}`, '#38503f'); });
   // 今年最高的山
   const top = MAP - 56; g.save(); g.beginPath(); g.roundRect(0, top, W, c.height - top + 80, 72); g.clip(); g.fillStyle = '#263d2e'; g.fillRect(0, top, W, c.height - top);
   if (land) g.drawImage(land, 0, top, W, LAND);
-  if (s.top) { text(s.top.name, 60, top + 104, `600 62px ${odd(s.top.name) ? SANS : SERIF}`, '#1b2a20'); text(`${s.year} 年最高的山，${fmt(s.top.ele)} 公尺`, 62, top + 158, `500 34px ${SANS}`, '#33402f'); }
+  if (s.top) { text(s.top.name, 60, top + 104, odd(s.top.name) ? `700 62px ${SANS}` : `900 62px ${SERIF}`, '#1b2a20'); text(`${s.year} 年最高的山，${fmt(s.top.ele)} 公尺`, 62, top + 158, `500 34px ${SANS}`, '#33402f'); }
   shots.forEach((p, i) => {
     const w = W / shots.length, z = Math.max(w / p.naturalWidth, PH / p.naturalHeight), sw = w / z, sh = PH / z;
     g.drawImage(p, (p.naturalWidth - sw) / 2, (p.naturalHeight - sh) / 2, sw, sh, Math.round(i * w), top + LAND, Math.ceil(w), PH);

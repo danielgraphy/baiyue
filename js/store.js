@@ -3,7 +3,8 @@
 // 放在 NAS 時（nas/server.py）：先存這台裝置，再傳到 NAS；連不上就等連上再補傳。
 // 放在 claude.ai 當私人頁面時：存到頁面自己的資料庫，手機和電腦會同步。
 // 照片另外處理：這台裝置存 Blob；NAS 存 base64；claude.ai 放進頁面的檔案空間（assets），資料庫只記編號。
-const KINDS = ['checkins', 'tracks', 'photos', 'lists'];
+import { okPlan } from './plan.js';
+const KINDS = ['checkins', 'tracks', 'photos', 'lists']; // lists 放裝備清單和登山計畫
 const PLAIN = KINDS.filter(k => k !== 'photos');
 export const hosted = !!window.claude?.use; // 是否在 claude.ai 裡
 
@@ -188,7 +189,7 @@ const keep = (kind, v) => cache(kind, v).catch(() => {}); // NAS 上已經有了
 export async function save(kind, v) {
   await loaded.wait;
   if (nas) {
-    v = { ...v, unsynced: true }; state[kind].set(v.id, v); emit(); notify('pending');
+    v = { ...v, unsynced: true }; state[kind].set(v.id, v); emit(); setTimeout(() => { if (waiting()) notify('pending'); }, 1500); // 通常一下就傳好了，拖到 1.5 秒才說還在等
     const kept = idb && await cache(kind, v).then(() => true, () => false), done = sync();
     if (!kept) { await done; if (state[kind].get(v.id)?.unsynced) throw new Error('連不上 NAS，這筆還沒存好，請先不要關掉網頁'); }
     return;
@@ -243,7 +244,7 @@ export async function importAll(text) {
     checkins: v => typeof v.peakId === 'string' && /^\d{4}-\d\d-\d\d$/.test(v.date),
     tracks: v => Array.isArray(v.segs) && v.segs.every(s => typeof s === 'string') && v.stats,
     photos: v => typeof v.checkinId === 'string' && PHOTO.test(v.data),
-    lists: v => v.id === 'gear' && Array.isArray(v.items),
+    lists: v => v.id === 'gear' ? Array.isArray(v.items) : okPlan(v),
   };
   await ready; // 先知道哪些已經有了
   let n = 0; hush++;

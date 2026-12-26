@@ -82,7 +82,7 @@ export async function createReplay(host, segs, done, onFrame) {
 
   // 山名
   for (const p of PEAKS) if (p.lat < box.n && p.lat > box.s && p.lng > box.w && p.lng < box.e) {
-    const cv = document.createElement('canvas'), g = cv.getContext('2d'), font = `600 42px ${odd(p.name) ? SANS : SERIF}`;
+    const cv = document.createElement('canvas'), g = cv.getContext('2d'), font = odd(p.name) ? `700 42px ${SANS}` : `900 42px ${SERIF}`;
     g.font = font; cv.width = g.measureText(p.name).width + 56; cv.height = 72;
     const on = done.has(p.id); g.fillStyle = on ? '#fcb16a' : '#fffdf8'; g.beginPath(); g.roundRect(0, 0, cv.width, 72, 36); g.fill();
     g.fillStyle = '#1b2a20'; g.font = font; g.textBaseline = 'middle'; g.fillText(p.name, 28, 38);

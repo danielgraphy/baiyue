@@ -13,11 +13,15 @@
 | 照片 | 每次登頂可以放多張，自動縮小成一張約 200～300 KB，並去掉拍攝地點 |
 | 登山日曆 | 看哪幾天在山上，有照片的日子會直接顯示照片 |
 | 年度回顧 | 一年做成一張圖，可以下載或分享 |
+| 海拔尺 | 把走過的路線並排在同一把尺上，看離玉山還有多高 |
 | 成就 | 50 個，用圓環看還差多少 |
 | 3D 回顧 | 用真實地形沿著軌跡飛一遍 |
+| 登山計畫 | 選一個 GPX（或只填山名、公里和登山口海拔），自動排出每一站幾點到、在哪裡過夜、最晚幾點要往回走，並對照日出日落 |
+| 出發倒數 | 從申請入園到打包，照日期列出該做的事，也可以加自己的 |
+| 計畫書 | 做成 A4 的 PDF：最晚回報時間、隊員、路線圖、時間表、撤退和備案、裝備清單 |
+| 留守 | 產生連結或文字給家人，有時間表、路線、倒數和超時該怎麼辦 |
 | 裝備清單 | 分成當天來回和過夜，可以自己增減 |
-| 留守 | 產生連結或文字給家人，有倒數時間、路線和超時該怎麼辦 |
-| 備份 | 在「首頁」最下面，下載／還原所有紀錄，包含照片和裝備清單 |
+| 備份 | 在「首頁」最下面，下載／還原所有紀錄，包含照片、裝備清單和登山計畫 |
 
 畫面的顏色、字型和用語規則寫在 [`DESIGN.md`](DESIGN.md)，之後請 AI 改版時，先請它讀這份檔案。
 
@@ -50,6 +54,8 @@ python3 -m http.server 8000   # 然後打開 http://localhost:8000
 - **除了 NAS 版，紀錄存在瀏覽器裡**，不會傳到伺服器。清除瀏覽資料就會不見，換裝置前請先到「首頁」最下面下載備份。
   放在 claude.ai 當私人頁面時，則是存在該頁面的資料庫，各裝置會同步。
 - **留守不是即時追蹤。** 資料寫在網址 `#` 後面，更新位置要重新傳連結。拿到連結的人都看得到內容。
+- **排出來的時間是估的。** 算法是德國工業標準 DIN 33466：平路每小時 3.5 公里、上坡每小時 300 公尺、下坡每小時 500 公尺，每走 1 小時休息 10 分鐘。背很重、下雨、路況差都會更慢，也可以改成慢慢走或照自己以前的速度。
+- 山屋和登山口是社群資料，可能正在整修、關閉或改名，自動選的過夜點要先到官網確認。每座百岳要不要入園、入山證是 2026 年 12 月查的，合歡北峰和西峰的入山證各處說法不一；規定和期限都以官網公告為準。要交給國家公園的計畫書請用官網的格式，這裡做的是給自己、隊友和留守人看的。
 - 上傳的軌跡會精簡後儲存（形狀誤差約 4 公尺），原始 GPX 請自己留著。
 - 離線時可以打開網站，但沒看過的 3D 地形區塊需要網路。
 - 山岳座標是社群資料，只適合做紀錄，**不要拿來導航**。
@@ -60,14 +66,17 @@ python3 -m http.server 8000   # 然後打開 http://localhost:8000
 - `js/map.js` 地圖與雲海、`js/replay.js` 3D、`js/calendar.js` 日曆與年度海報、`js/store.js` 儲存
 - `js/views.js` 每個畫面的內容、`js/app.js` 按下去會發生什麼事、`css/app.css` 樣式
 - `js/ridges.js` 200 座山的稜線（從地形資料算好的）、`js/scene.js` 把稜線畫成山景
+- `js/plan.js` 登山計畫的計算、`js/planview.js` 計畫的畫面、`js/planbook.js` PDF 計畫書、`js/huts.js` 山屋和登山口
 - `guard.html` 家人看的留守頁
 
-`assets/serif.woff2`（標題）和 `assets/num.woff2`（數字）只包含網站用到的字；新增的字若不在裡面，會自動改用系統字型。
+`assets/serif.woff2`（標題和數字）只包含網站用到的字；新增的字若不在裡面，會自動改用系統字型。加了新標題就跑一次 `tools/font.py` 重做，用法寫在檔案開頭。
 
 ## 資料來源與授權
 
 - 山岳座標：© [OpenStreetMap](https://www.openstreetmap.org/copyright) 貢獻者（ODbL），清單參考
   [martinschneider/baiyue](https://github.com/martinschneider/baiyue)（CC BY-NC-SA 4.0，非商業使用）與
   [begin0808/ClimbSmart](https://github.com/begin0808/ClimbSmart)（MIT）。
+- 山屋、營地和登山口（`js/huts.js`）：© OpenStreetMap 貢獻者（ODbL），少數來自 [Overture Maps](https://overturemaps.org/) 的 Places（CDLA-Permissive-2.0）。
 - 地形：[Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/)；街道圖：內政部國土測繪中心。
-- 字型：思源宋體 Noto Serif TC、DM Serif Display（都是 SIL OFL）；圖示：Lucide（ISC）；程式庫：Leaflet、three.js。授權檔在 `vendor/`。
+- 日出日落：美國海洋暨大氣總署（NOAA）的太陽公式。
+- 字型：思源宋體 Noto Serif TC（SIL OFL）；圖示：Lucide（ISC）；程式庫：Leaflet、three.js。授權檔在 `vendor/`。

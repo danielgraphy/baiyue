@@ -3,14 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>撥雲見山</title>
-<meta name="claude:search" content="台灣百岳與小百岳打卡網站。地圖上的雲海會沿著走過的路線散開；可以上傳 GPX、自動辨識登頂的山、用 3D 地形回顧路線、解鎖 50 個成就，替每次登頂放照片、看登山日曆與年度回顧、檢查裝備清單，並準備留守訊息。松綠與霧白的畫面，每座山都有自己真實的稜線，登過之後雲散開、太陽升起。又名百岳打卡、登山紀錄、迷霧地圖。">
+<meta name="claude:search" content="台灣百岳與小百岳打卡網站。地圖上的雲海會沿著走過的路線散開；可以上傳 GPX、自動辨識登頂的山、用 3D 地形回顧路線、解鎖 50 個成就，替每次登頂放照片、看登山日曆與年度回顧。出發前可以排登山計畫：自動算每一站幾點到、天黑前走不走得完、列出倒數清單、做成 PDF 計畫書，並準備留守訊息。松綠與霧白的畫面，每座山都有自己真實的稜線，登過之後雲散開、太陽升起。又名百岳打卡、登山紀錄、迷霧地圖。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbf8f2">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="preload" href="assets/serif.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/num.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -43,11 +42,14 @@
 </div>
 
 <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" multiple hidden>
+<input type="file" id="planfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" hidden>
 <input type="file" id="backupfile" accept=".json,application/json" hidden>
 <input type="file" id="photofile" accept="image/*" multiple hidden>
 
 <dialog id="photo" aria-label="照片"></dialog>
 <dialog id="review" aria-labelledby="review-title"></dialog>
+<dialog id="stop" aria-labelledby="stop-title"></dialog>
+<dialog id="book" aria-label="計畫書"></dialog>
 
 <div id="replay" role="dialog" aria-modal="true" aria-label="3D 回顧" hidden>
   <div id="stage"></div>

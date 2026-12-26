@@ -79,7 +79,7 @@ export function createMap(el, { onPeak, onTrack }) {
   const online = hosted ? null : L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 17, maxNativeZoom: 18, attribution: '國土測繪中心電子地圖' });
 
   const clouds = new Clouds(); clouds.addTo(map);
-  const lines = L.layerGroup().addTo(map), dots = L.layerGroup().addTo(map), markers = new Map();
+  const lines = L.layerGroup().addTo(map), routes = L.layerGroup().addTo(map), dots = L.layerGroup().addTo(map), markers = new Map();
   const canvas = L.canvas({ padding: .3, tolerance: 8 });
   const named = new Set();
   const label = (m, name, permanent) => m.unbindTooltip().bindTooltip(name, { direction: 'top', offset: [0, -6], className: 'peak-tip', permanent });
@@ -114,6 +114,13 @@ export function createMap(el, { onPeak, onTrack }) {
   }
   map.on('zoomend', drawPeaks);
 
+  // 還沒走的計畫路線：松綠虛線。暖色留給走過的地方
+  function drawPlan(p) {
+    routes.clearLayers(); if (!p) return;
+    L.polyline(p.pts, { renderer: canvas, color: '#fff', weight: 8, opacity: .92, interactive: false }).addTo(routes);
+    L.polyline(p.pts, { renderer: canvas, color: '#263d2e', weight: 4, dashArray: '1 8', interactive: false }).addTo(routes);
+    for (const q of p.stops) L.circleMarker(q, { renderer: canvas, radius: 5, color: '#263d2e', weight: 2.5, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(routes);
+  }
   const cache = new Map();
   function drawTracks(tracks, active) {
     lines.clearLayers(); clouds.holes.lines = [];
@@ -133,10 +140,10 @@ export function createMap(el, { onPeak, onTrack }) {
 
   return {
     map, home, online: !!online,
-    update({ kind: n, done: d, tracks, activeTrack, focus: f }) {
+    update({ kind: n, done: d, tracks, activeTrack, focus: f, plan }) {
       kind = n; done = d; focus = f;
       clouds.holes.spots = PEAKS.filter(p => d.has(p.id)).map(p => [p.lat, p.lng]);
-      drawTracks(tracks, activeTrack); drawPeaks(); clouds.draw();
+      drawTracks(tracks, activeTrack); drawPlan(plan); drawPeaks(); clouds.draw();
     },
     setClouds(on) { on ? clouds.addTo(map) : clouds.remove(); },
     setOnline(on) { on ? (online.addTo(map), relief.remove()) : (online.remove(), relief.addTo(map)); },
@@ -146,6 +153,7 @@ export function createMap(el, { onPeak, onTrack }) {
       map.setView(map.unproject(c, z), z, { animate: !matchMedia('(prefers-reduced-motion: reduce)').matches });
     },
     fitTrack(t, pad = 0) { const b = L.latLngBounds(cache.get(t.id).flat()); map.fitBounds(b, { paddingTopLeft: [30, 40], paddingBottomRight: [30, 40 + pad], maxZoom: 13.25 }); },
+    fitPlan(p, pad = 0) { if (p) map.fitBounds(L.latLngBounds(p.pts), { paddingTopLeft: [30, 40], paddingBottomRight: [30, 40 + pad], maxZoom: 13.25 }); },
     showYou(lat, lng, acc) {
       you?.remove();
       you = L.layerGroup([L.circle([lat, lng], { radius: acc, weight: 1, color: '#2467c9', fillOpacity: .12 }), L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 3, fillColor: '#2467c9', fillOpacity: 1 })]).addTo(map);

@@ -6,7 +6,7 @@ export const MAYBE = 300;  // 300 公尺內：列出來讓使用者自己決定
 
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 
-/** GPX 文字 → { name, segs: [[ [緯度, 經度, 海拔|null, 毫秒|null], … ], …] } */
+/** GPX 文字 → { name, segs: [[ [緯度, 經度, 海拔|null, 毫秒|null], … ], …], marks: [{ lat, lng, name }] 檔案裡標好的點 } */
 export function parseGpx(text) {
   const doc = new DOMParser().parseFromString(text.replace(/^\uFEFF/, '').trim(), 'application/xml');
   const all = (el, tag) => [...el.getElementsByTagNameNS('*', tag)];
@@ -23,7 +23,8 @@ export function parseGpx(text) {
   if (!segs.length) throw new Error('檔案裡沒有軌跡點');
   const holder = all(doc, 'trk')[0] ?? all(doc, 'rte')[0];
   const meta = all(doc, 'metadata')[0];
-  return { name: (holder && child(holder, 'name')) || (meta && child(meta, 'name')) || '', segs };
+  const marks = all(doc, 'wpt').map(w => ({ lat: num(w.getAttribute('lat')), lng: num(w.getAttribute('lon')), name: (child(w, 'name') ?? '').slice(0, 30) })).filter(w => w.name && w.lat !== null && w.lng !== null);
+  return { name: (holder && child(holder, 'name')) || (meta && child(meta, 'name')) || '', segs, marks };
 }
 
 // GPS 偶爾會瞬間跳到幾百公尺外又跳回來，把那種點拿掉

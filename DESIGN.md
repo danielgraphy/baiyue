@@ -25,31 +25,34 @@ colors:
   sea: "#C9D6D0"
   error: "#A5301C"
   on-error: "#FFFFFF"
+  error-container: "#F7E3DD"
+  on-error-container: "#7D2213"
+  sage-deep: "#CFD8C4"
 typography:
   display:
     fontFamily: Peak Serif
     fontSize: 42px
-    fontWeight: 600
+    fontWeight: 900
     lineHeight: 1.2
   headline:
     fontFamily: Peak Serif
     fontSize: 34px
-    fontWeight: 600
+    fontWeight: 900
     lineHeight: 1.25
   title:
     fontFamily: Peak Serif
     fontSize: 23px
-    fontWeight: 600
+    fontWeight: 900
     lineHeight: 1.25
   number-hero:
     fontFamily: Peak Serif
     fontSize: 62px
-    fontWeight: 600
+    fontWeight: 900
     lineHeight: 1
   number:
     fontFamily: Peak Serif
     fontSize: 27px
-    fontWeight: 600
+    fontWeight: 900
     lineHeight: 1.3
   list-name:
     fontFamily: Noto Sans TC
@@ -177,6 +180,16 @@ components:
     backgroundColor: "{colors.primary-dim}"
     textColor: "{colors.on-primary}"
     rounded: "{rounded.lg}"
+  plan-route:
+    backgroundColor: "{colors.primary}"
+    height: 4px
+  plan-warning:
+    backgroundColor: "{colors.error-container}"
+    textColor: "{colors.on-error-container}"
+    rounded: "{rounded.md}"
+  plan-next-day:
+    backgroundColor: "{colors.sage-deep}"
+    textColor: "{colors.on-surface}"
   guard-overdue:
     backgroundColor: "{colors.error}"
     textColor: "{colors.on-error}"
@@ -200,12 +213,12 @@ components:
 
 - **朝陽橘 secondary**：登頂。地圖上的山頭、日曆上登頂的日子、已解鎖的成就、山景裡的太陽。
 - **淡橘 secondary-container**：有走路線但沒登頂的日子、軌跡小圖的底。
-- **柿紅 track**：走過的軌跡。鍵盤操作時的外框也用它，因為在每種底色上都看得到。
-- **松綠 primary、primary-dim**：標題區、選單、主要按鈕。
+- **柿紅 track**：走過的軌跡、海拔尺的山形。鍵盤操作時的外框也用它，因為在每種底色上都看得到。
+- **松綠 primary、primary-dim**：標題區、選單、主要按鈕，還有**計畫中、還沒走的路線**（地圖和小圖上是松綠虛線，走過才變柿紅）。
 - **苔綠 primary-soft**：圖示、連結、進度條、打勾。
 - **霧白 surface 和三種淺底**：頁面、卡片、按鈕、數字區。
 - **霧海 sea**：只用在地圖的海。
-- **錯誤紅 error**：刪除和錯誤訊息，不拿來裝飾。
+- **錯誤紅 error**：刪除、錯誤訊息，還有真的危險的提醒（天黑前走不到、申請已經截止），不拿來裝飾。
 
 例外只有兩個，都是要人注意：留守頁的橘色代表「該下山了」、紅色代表「超過最晚回報時間」；畫面最上面連不上 NAS 或雲端的提醒用淡橘。
 
@@ -213,11 +226,11 @@ components:
 
 ## Typography
 
-- **宋體 Peak Serif**：頁面標題、卡片標題、山的頁面上的山名、重要數字。中文是思源宋體，數字和英文是 DM Serif Display。
+- **宋體 Peak Serif**：頁面標題、卡片標題、山的頁面上的山名、重要數字。中文、數字和英文都是思源宋體最粗的 900，粗細才會一致。只有這一種粗細，不要用別的。
 - **黑體 Noto Sans TC**：其他所有文字，沒有時用系統內建的黑體（iPhone 是蘋方）。
 - **使用者自己打的字一律用黑體**，例如軌跡名稱、筆記，因為宋體檔案只裝了網站用到的字。
 
-加了新的宋體標題，就要重做 `assets/serif.woff2`，否則新字會變成別的字型。「刣」和「囒」思源宋體的網頁版沒有收，刣牛湖山、貓囒山這兩個山名整個用黑體。
+加了新的宋體標題，就要跑一次 `tools/font.py` 重做 `assets/serif.woff2`，否則新字會變成別的字型。「刣」和「囒」思源宋體的網頁版沒有收，刣牛湖山、貓囒山這兩個山名整個用黑體。
 
 內文不小於 16px，任何文字都不小於 13px，只有地圖的資料來源標示例外。
 
@@ -226,6 +239,7 @@ components:
 - 手機（820px 以下）：一次一頁，選單在最下面，有首頁、地圖、山岳、紀錄、行前五個。在地圖點一座山，先跳出小卡片，再點才進到山的頁面，地圖不會突然不見。
 - 電腦：左邊是 440px 的手機版面，右邊整片地圖，兩塊都是圓角卡片，四周留 18px。
 - 頁面左右留 20px，螢幕窄於 370px 時留 16px。
+- 一頁裝不下、又常常來回看的內容（例如一份計畫的時間、倒數、計畫書），用紙上的分段按鈕切換，按鈕捲下去也留在上面。
 - 內頁都是同一個骨架：上面是深綠標題區或山景，下面一張霧白的紙疊上來 28px。
 - 清單直接排在紙上，靠留白分開，不要每一項都包成卡片。
 
@@ -261,6 +275,13 @@ components:
 - **直線時間軸**：登頂紀錄、日曆紀錄、裝備清單，用圓形打勾串成一條線。
 - **日曆格**：登頂是朝陽橘，只有走路線是淡橘，有照片就放照片並壓暗。
 - **地圖山名**：放大後才出現，擠在一起時只留正在看的、登過的、比較高的，不互相疊到。
+- **登山計畫的封面**：那座山的稜線。還沒登過就藏在霧裡，出發前的事每做好一樣，霧就散一點；太陽要等登頂才出來。
+- **時間表**：左邊是宋體的時間，中間一條直線，右邊是地點。每一段路寫公里、上升下降和要走多久。
+- **倒數清單**：右邊寫「12/28 前」「今天」「現在就做」「已經截止」，不只靠顏色。
+- **高度圖**：計畫用松綠和鼠尾草綠，每天深淺不同；走過的軌跡才用橘點。手指在上面滑會顯示那裡幾點走到。
+- **海拔尺**：每條路線一個山形，並排在 0 到 4,400 公尺的同一把尺上，寬度是距離，從矮排到高，虛線是玉山。一次只標出選到的那一條。
+- **計畫書**：白底的 A4，不用橘色（山景除外），黑白印也看得清楚。同一天的時間表和提醒盡量放在同一頁，沒填的欄位留白給人手寫。
+- **留守頁**：最上面先說現在的狀況，再來是時間、電話、地圖、照計畫該走到哪裡，最後是找不到人時的步驟。電話按下去就能撥。
 - **刪除**：都要按兩次，第一次變成「再按一次確定刪除」，不跳視窗。
 
 ## Do's and Don'ts
@@ -268,6 +289,7 @@ components:
 - 要：可以按的東西至少 44px 高，戴手套也按得到。
 - 要：文字和背景的對比至少 4.5:1。
 - 要：顏色之外再加文字，例如「已登頂」「2 座」，不只靠顏色分辨。
+- 要：估出來的數字要說是估的，並寫清楚怎麼算。
 - 要：山景用那座山真實的稜線。沒有資料時不要自己畫一座假的。
 - 不要：把橘色用在和「去過」無關的按鈕或標籤。
 - 不要：把宋體用在內文、按鈕和表單。

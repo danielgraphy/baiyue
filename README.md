@@ -16,7 +16,7 @@
 
 ## 怎麼打開
 
-純網頁，沒有後端也不用安裝套件，但要透過網站伺服器開啟（直接點兩下 `index.html` 不會動）：
+純網頁，不用安裝套件（NAS 版另有一個小小的存檔程式 `nas/server.py`），但要透過網站伺服器開啟（直接點兩下 `index.html` 不會動）：
 
 ```bash
 python3 -m http.server 8000   # 然後打開 http://localhost:8000
@@ -24,9 +24,23 @@ python3 -m http.server 8000   # 然後打開 http://localhost:8000
 
 也可以直接放到 GitHub Pages、Netlify 這類免費的靜態網站空間，不需要任何建置步驟。
 
+## 裝在 Synology NAS（紀錄存在自己家）
+
+1. 在 GitHub 按 **Code → Download ZIP**，解壓縮後把資料夾改名為 `baiyue`。
+2. 用 File Station 把整個資料夾上傳到 `docker` 共用資料夾，變成 `docker/baiyue`。
+   確認 `compose.yaml` 就在 `docker/baiyue` 裡面，而且有 `data` 資料夾。
+3. 打開 **Container Manager → 專案 → 新增**，名稱填 `baiyue`，路徑選 `docker/baiyue`，使用現有的 `compose.yaml`，一路下一步。
+4. 在家裡的瀏覽器打開 `http://NAS的IP:8765`。
+5. 到「軌跡」頁用「還原備份」把舊紀錄搬進來。
+
+- 紀錄在 `docker/baiyue/data`，請用 Hyper Backup 備份這個資料夾。
+- **沒有密碼**，同一個網路裡的人都能打開。不要在路由器開放 8765 埠，要在外面用請裝 Tailscale。
+- 定位、離線開啟需要 `https` 網址。Tailscale 的 `tailscale serve` 可以提供。
+- 更新：用新的檔案蓋掉舊的，**不要動 `data` 資料夾**，再到 Container Manager 重新啟動專案。
+
 ## 要知道的事
 
-- **紀錄存在瀏覽器裡**，不會傳到伺服器。清除瀏覽資料就會不見，換裝置前請先到「軌跡」頁下載備份。
+- **除了 NAS 版，紀錄存在瀏覽器裡**，不會傳到伺服器。清除瀏覽資料就會不見，換裝置前請先到「軌跡」頁下載備份。
   放在 claude.ai 當私人頁面時，則是存在該頁面的資料庫，各裝置會同步。
 - **留守不是即時追蹤。** 資料寫在網址 `#` 後面，更新位置要重新傳連結。拿到連結的人都看得到內容。
 - 上傳的軌跡會精簡後儲存（形狀誤差約 4 公尺），原始 GPX 請自己留著。

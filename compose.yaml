@@ -1,0 +1,17 @@
+# Synology Container Manager 用：「專案」→「新增」→ 路徑選這個資料夾
+name: baiyue
+services:
+  baiyue:
+    image: python:3.12-alpine
+    container_name: baiyue
+    command: python /site/nas/server.py
+    ports:
+      - "8765:8080"        # 前面的 8765 是網址要用的號碼，被占用時可以改
+    volumes:
+      - ./:/site:ro        # 網站程式（唯讀）
+      - ./data:/data       # 你的紀錄都在這裡，備份這個資料夾就好
+    environment:
+      TZ: Asia/Taipei
+      PYTHONDONTWRITEBYTECODE: "1"
+      GUARD_URL: https://danielgraphy.github.io/baiyue/guard.html
+    restart: unless-stopped

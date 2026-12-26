@@ -1,5 +1,5 @@
 import { PEAKS } from './peaks.js';
-import { state, init, onChange, save, remove, newId, exportAll, importAll, hosted } from './store.js';
+import { state, init, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, guardUrl } from './store.js';
 import { parseGpx, fillElevation, analyze, findSummits, compact, encode, decode, toGpx, SURE } from './gpx.js';
 import { dist } from './geo.js';
 import { summarize, ACHIEVEMENTS, twDate } from './achievements.js';
@@ -91,7 +91,7 @@ function tracksView() {
     ${list.length ? `<dl class="stats"><div><dt>總距離</dt><dd>${km(sum.km * 1000)}<small> 公里</small></dd></div><div><dt>總爬升</dt><dd>${fmt(sum.up)}<small> 公尺</small></dd></div><div><dt>撥開雲海</dt><dd>${fmt(sum.area)}<small> 平方公里</small></dd></div></dl>
     <ul class="list tracks">${list.map(t => `<li><button data-track="${esc(t.id)}"><span class="nm">${esc(t.name)}<small>${t.date ? esc(t.date.replace(/-/g, '/')) : '沒有日期'}</small></span><span class="el">${km(t.stats.dist)} 公里<small>爬升 ${fmt(t.stats.up)} 公尺</small></span></button></li>`).join('')}</ul>`
     : `<p class="hint">還沒有軌跡。從健行筆記、Garmin、Strava、OruxMaps 等 App 匯出 GPX 檔，再上傳到這裡。</p>`}
-    <h3>備份</h3><p class="hint">${hosted ? '紀錄會存在這個私人頁面，手機和電腦看到的一樣。也可以另外存一份備份檔。' : '紀錄只存在這台裝置的瀏覽器裡，清除瀏覽資料就會不見。換手機或電腦前，記得先下載備份。'}</p>
+    <h3>備份</h3><p class="hint">${state.mode === 'nas' ? '紀錄存在你的 NAS，每台裝置看到的都一樣。NAS 也可能故障，建議偶爾另外存一份備份檔。' : hosted ? '紀錄會存在這個私人頁面，手機和電腦看到的一樣。也可以另外存一份備份檔。' : '紀錄只存在這台裝置的瀏覽器裡，清除瀏覽資料就會不見。換手機或電腦前，記得先下載備份。'}</p>
     <div class="row"><button data-act="export">下載備份</button><button data-act="import">還原備份</button></div>`;
 }
 
@@ -245,7 +245,7 @@ async function sendGuard(type) {
       const pts = t.segs.flatMap(decode).map(p => [p[0], p[1], null, null]), n = Math.ceil(pts.length / 120);
       plan.route = encode(pts.filter((_, i) => i % n === 0 || i === pts.length - 1));
     }
-    msg = new URL('guard.html', location.href).href.split('#')[0] + '#d=' + packPlan(plan);
+    msg = (guardUrl() || new URL('guard.html', location.href).href.split('#')[0]) + '#d=' + packPlan(plan);
   }
   toast(await copy(msg) ? '已複製，貼到 LINE 就能傳給家人' : '請長按下面的內容自行複製');
 }
@@ -342,8 +342,8 @@ onChange(() => {
   render(); refreshMap();
 });
 init(s => {
-  $('#sync').textContent = { loading: '正在讀取紀錄…', synced: '', local: '', error: hosted ? '沒連上雲端，新紀錄先存在這台裝置' : '這個瀏覽器不能存紀錄' }[s];
-  if (s !== 'loading') celebrate();
+  $('#sync').textContent = { nas: '', offline: '現在連不上 NAS，顯示的是上次的紀錄', pending: `還有 ${waiting()} 筆等著傳到 NAS`, loading: '正在讀取紀錄…', synced: '', local: '', error: hosted ? '沒連上雲端，新紀錄先存在這台裝置' : '這個瀏覽器不能存紀錄' }[s];
+  if (s !== 'loading' && (hosted || unlocked === null)) celebrate(); // 記下開啟時已有的成就
 });
 map.setKind(ui.kind); render(); refreshMap();
 matchMedia('(max-width: 820px)').addEventListener('change', () => { render(); map.map.invalidateSize(); });

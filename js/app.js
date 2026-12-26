@@ -327,5 +327,19 @@ init(s => {
   if (s !== 'loading' && s !== 'blocked' && (hosted || unlocked === null)) celebrate(); // 記下開啟時已有的成就
 });
 render(); refreshMap();
+
+/* ---------- 放在 claude.ai 時，換上新版會重新載入頁面：記住正在看的地方和打到一半的字 ---------- */
+const hot = window.claude?.hot, KEEP = ['tab', 'peak', 'track', 'kind', 'show', 'sort', 'q', 'log', 'year', 'month', 'day', 'prep'];
+let again = 0; // 沒有人操作卻一直重新載入時，就不再還原，免得卡住
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { again = 0; }, true);
+hot?.snapshot?.(() => ({ n: again + 1, at: Object.fromEntries(KEEP.map(k => [k, ui[k]])), top: view.scrollTop,
+  text: [...view.querySelectorAll('input[id]:not([type=checkbox]),textarea[id],select[id]')].map(e => [e.id, e.value]) }));
+hot?.ready?.(d => {
+  again = d?.n | 0; if (!d?.at || again > 8) return;
+  for (const k of KEEP) if (k in d.at) ui[k] = d.at[k];
+  render(); refreshMap();
+  for (const [id, v] of d.text ?? []) { const e = document.getElementById(id); if (e && view.contains(e)) e.value = v; }
+  view.scrollTop = d.top ?? 0;
+});
 matchMedia('(max-width: 820px)').addEventListener('change', () => { render(); map.map.invalidateSize(); });
 if (!hosted && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

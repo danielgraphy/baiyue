@@ -10,7 +10,8 @@ export const hosted = !!window.claude?.use; // 是否在 claude.ai 裡
 export const state = { checkins: new Map(), tracks: new Map(), photos: new Map(), lists: new Map(), mode: 'local' };
 const listeners = new Set();
 export const onChange = f => listeners.add(f);
-const emit = () => listeners.forEach(f => f());
+let hush = 0; // 一次寫很多筆時，全部寫完才更新畫面
+const emit = () => { if (!hush) listeners.forEach(f => f()); };
 
 let remote = null, assets = null, idb = null, nas = null, notify = () => {};
 
@@ -208,10 +209,12 @@ export async function importAll(text) {
     photos: v => typeof v.checkinId === 'string' && PHOTO.test(v.data),
     lists: v => v.id === 'gear' && Array.isArray(v.items),
   };
-  let n = 0;
-  for (const kind of KINDS) for (const v of data[kind] ?? []) {
-    if (!/^[a-z0-9]+$/.test(v?.id ?? '') || !ok[kind](v) || state[kind].has(v.id)) continue;
-    await save(kind, kind === 'photos' ? unpack(tidy(v)) : tidy(v)); n++;
-  }
+  let n = 0; hush++;
+  try {
+    for (const kind of KINDS) for (const v of data[kind] ?? []) {
+      if (!/^[a-z0-9]+$/.test(v?.id ?? '') || !ok[kind](v) || state[kind].has(v.id)) continue;
+      await save(kind, kind === 'photos' ? unpack(tidy(v)) : tidy(v)); n++;
+    }
+  } finally { hush--; emit(); }
   return n;
 }

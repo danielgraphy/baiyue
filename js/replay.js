@@ -3,6 +3,7 @@ import * as T from '../vendor/three.min.js';
 import { loadDem, heightAt, inDem, dist } from './geo.js';
 import { bounds } from './gpx.js';
 import { PEAKS } from './peaks.js';
+import { odd, SERIF, SANS } from './ui.js';
 
 const STOPS = [[0, 0xb9d3a8], [400, 0x86b27f], [1200, 0x5a936a], [2000, 0x3f7a62], [2700, 0x527a66], [3100, 0x98a07c], [3400, 0xcfc5a4], [3950, 0xfaf6ea]]
   .map(([h, c]) => [h, new T.Color(c)]);
@@ -33,9 +34,9 @@ export async function createReplay(host, segs, done, onFrame) {
 
   const renderer = new T.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio)); host.append(renderer.domElement);
-  const scene = new T.Scene(); scene.background = new T.Color(0xcfe1ea); scene.fog = new T.Fog(0xcfe1ea, 150, 420);
+  const scene = new T.Scene(); scene.background = new T.Color(0xf3e8d2); scene.fog = new T.Fog(0xf3e8d2, 150, 420);
   const sun = new T.DirectionalLight(0xfff1d6, 3.1); sun.position.set(-90, 95, -70);
-  scene.add(sun, new T.HemisphereLight(0xdcebf5, 0x40584c, 1.25));
+  scene.add(sun, new T.HemisphereLight(0xfaf0dc, 0x40584c, 1.25));
   const cam = new T.PerspectiveCamera(42, 1, .1, 900), ctl = new T.OrbitControls(cam, renderer.domElement);
   ctl.enableDamping = true; ctl.maxPolarAngle = 1.45; ctl.minDistance = 15; ctl.maxDistance = 330;
 
@@ -54,7 +55,7 @@ export async function createReplay(host, segs, done, onFrame) {
   const side = f => { for (let i = 0; i < N; i++) { const p = at(...f(i)), q = at(...f(i + 1)); wall.push(...p, p[0], base, p[2], ...q, ...q, p[0], base, p[2], q[0], base, q[2]); } };
   side(i => [i, N]); side(i => [N, N - i]); side(i => [N - i, 0]); side(i => [0, i]);
   const wg = new T.BufferGeometry(); wg.setAttribute('position', new T.BufferAttribute(new Float32Array(wall), 3));
-  scene.add(new T.Mesh(wg, new T.MeshBasicMaterial({ color: 0x35564b, side: 2 })));
+  scene.add(new T.Mesh(wg, new T.MeshBasicMaterial({ color: 0x3a5241, side: 2 })));
 
   // 軌跡：貼著地形走
   const pts = []; let total = 0;
@@ -76,20 +77,20 @@ export async function createReplay(host, segs, done, onFrame) {
     scene.add(m); return m;
   };
   tube(.28, 0xffffff, .55);
-  const walked = tube(.55, 0xffb800, 1), all = walked.geometry.index.count;
-  const dot = new T.Mesh(new T.SphereGeometry(1.5, 20, 14), new T.MeshBasicMaterial({ color: 0xc92c6d })); scene.add(dot);
+  const walked = tube(.55, 0xe0592a, 1), all = walked.geometry.index.count;
+  const dot = new T.Mesh(new T.SphereGeometry(1.5, 20, 14), new T.MeshBasicMaterial({ color: 0xffffff })); scene.add(dot);
 
   // 山名
   for (const p of PEAKS) if (p.lat < box.n && p.lat > box.s && p.lng > box.w && p.lng < box.e) {
-    const cv = document.createElement('canvas'), g = cv.getContext('2d'), font = '600 44px "Kai Summit", "Noto Sans TC", "PingFang TC", sans-serif';
-    g.font = font; cv.width = g.measureText(p.name).width + 40; cv.height = 72;
-    g.fillStyle = done.has(p.id) ? '#c92c6d' : '#12372f'; g.beginPath(); g.roundRect(0, 0, cv.width, 72, 8); g.fill();
-    g.fillStyle = '#fff'; g.font = font; g.textBaseline = 'middle'; g.fillText(p.name, 20, 38);
+    const cv = document.createElement('canvas'), g = cv.getContext('2d'), font = `600 42px ${odd(p.name) ? SANS : SERIF}`;
+    g.font = font; cv.width = g.measureText(p.name).width + 56; cv.height = 72;
+    const on = done.has(p.id); g.fillStyle = on ? '#fcb16a' : '#fffdf8'; g.beginPath(); g.roundRect(0, 0, cv.width, 72, 36); g.fill();
+    g.fillStyle = '#1b2a20'; g.font = font; g.textBaseline = 'middle'; g.fillText(p.name, 28, 38);
     const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace;
     const s = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, fog: false }));
     const x = (p.lng - midLng) * mx * U, z = -(p.lat - midLat) * my * U, y = Y(heightAt(p.lat, p.lng));
     s.scale.set(cv.width / 72 * 5.4, 5.4, 1); s.position.set(x, y + 12, z);
-    const pole = new T.Mesh(new T.CylinderGeometry(.13, .13, 10), new T.MeshBasicMaterial({ color: 0x12372f })); pole.position.set(x, y + 5, z);
+    const pole = new T.Mesh(new T.CylinderGeometry(.13, .13, 10), new T.MeshBasicMaterial({ color: 0x1b2a20 })); pole.position.set(x, y + 5, z);
     scene.add(s, pole);
   }
 

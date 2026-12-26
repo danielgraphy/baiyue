@@ -4,44 +4,46 @@
 <meta charset="utf-8">
 <title>撥雲見山</title>
 <meta name="claude:search" content="台灣百岳與小百岳打卡網站。地圖上的雲海會沿著走過的路線散開；可以上傳 GPX、自動辨識登頂的山、用 3D 地形回顧路線、解鎖 50 個成就，替每次登頂放照片、看登山日曆與年度回顧、檢查裝備清單，並準備留守訊息。又名百岳打卡、登山紀錄、迷霧地圖。">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#12372f">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf8f2">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="preload" href="assets/serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/num.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div id="app" data-tab="map">
+<div id="app" data-tab="home">
   <main id="map" aria-label="台灣山岳地圖"></main>
-
   <div id="mapbar">
-    <button class="solid" data-act="pick">上傳 GPX</button>
-    <button data-act="clouds" aria-pressed="true">雲海</button>
-    <button data-act="online" aria-pressed="false" hidden>街道圖</button>
-    <button data-act="locate" hidden>定位</button>
-    <button data-act="home">全島</button>
+    <button class="solid" data-act="pick" data-i="upload">上傳 GPX</button>
+    <div>
+      <button data-act="clouds" data-i="cloud" aria-pressed="true">雲海</button>
+      <button data-act="online" data-i="layers" aria-pressed="false" hidden>街道</button>
+      <button data-act="locate" data-i="locate-fixed" hidden>定位</button>
+      <button data-act="home" data-i="maximize">全島</button>
+    </div>
   </div>
+  <div id="peek" hidden></div>
 
-  <section id="panel" aria-live="off">
-    <header id="brand"><h1>撥雲見山</h1><p id="sync" role="status"></p></header>
+  <section id="panel">
+    <p id="sync" role="status"></p>
     <div id="view" tabindex="-1"></div>
   </section>
 
   <nav id="tabs" aria-label="主選單">
-    <button data-tab="map">地圖</button>
-    <button data-tab="peaks">山岳</button>
-    <button data-tab="tracks">軌跡</button>
-    <button data-tab="cal">日曆</button>
-    <button data-tab="awards">成就</button>
-    <button data-tab="guard">行前</button>
+    <button data-tab="home" data-i="house">首頁</button>
+    <button data-tab="map" data-i="map">地圖</button>
+    <button data-tab="peaks" data-i="mountain">山岳</button>
+    <button data-tab="log" data-i="calendar-days">紀錄</button>
+    <button data-tab="prep" data-i="backpack">行前</button>
   </nav>
 </div>
 
 <input type="file" id="gpxfile" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" multiple hidden>
 <input type="file" id="backupfile" accept=".json,application/json" hidden>
-
 <input type="file" id="photofile" accept="image/*" multiple hidden>
 
 <dialog id="photo" aria-label="照片"></dialog>
@@ -49,10 +51,11 @@
 
 <div id="replay" role="dialog" aria-modal="true" aria-label="3D 回顧" hidden>
   <div id="stage"></div>
-  <div id="replay-top"><h2></h2><button data-act="closeReplay">關閉</button></div>
+  <div id="replay-top"><button class="round" data-act="closeReplay" data-i="arrow-left" aria-label="關閉"></button><h2></h2></div>
   <div id="replay-hud">
-    <p><b id="r-ele"></b><span id="r-dist"></span><span id="r-time"></span></p>
-    <div><button data-act="play" class="solid">暫停</button><input type="range" id="r-seek" min="0" max="1000" value="0" aria-label="播放位置"><button data-act="rate">1 倍速</button></div>
+    <p id="r-ele"></p><p><span id="r-dist"></span><span id="r-time"></span></p>
+    <input type="range" id="r-seek" min="0" max="1000" value="0" aria-label="播放位置">
+    <button data-act="play" data-i="pause" class="solid" aria-label="暫停"></button><button data-act="rate">1 倍速</button>
   </div>
 </div>
 <div id="toast" role="status"></div>

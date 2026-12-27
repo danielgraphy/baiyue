@@ -8,6 +8,7 @@ let fb, auth, db, uid = null, opening = null, tries = 0;
 const SAY = {
   'auth/popup-blocked': '瀏覽器擋住了 Google 的視窗。請允許這個網站開新視窗，再按一次',
   'auth/network-request-failed': '連不上 Google，請檢查網路後再試一次',
+  'auth/internal-error': '打不開 Google 的登入視窗，可能是網路不穩，或被擋廣告的工具擋住了。請再試一次',
   'auth/web-storage-unsupported': '這個瀏覽器不讓網站記住登入（可能是無痕模式）',
   'auth/unauthorized-domain': '這個網址還沒加進 Firebase 的「授權網域」',
   'auth/operation-not-allowed': 'Firebase 還沒打開 Google 登入',

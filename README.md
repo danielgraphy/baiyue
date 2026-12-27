@@ -21,7 +21,7 @@
 | 計畫書 | 做成 A4 的 PDF：最晚回報時間、隊員、路線圖、時間表、撤退和備案、裝備清單 |
 | 留守 | 產生連結或文字給家人，有時間表、路線、倒數和超時該怎麼辦 |
 | 裝備清單 | 分成當天來回和過夜，可以自己增減 |
-| 名字、頭貼、登入 | 首頁會用每個人自己的名字打招呼，右上角是自己的頭貼。用 Google 登入後，打卡、軌跡、照片和計畫都存到自己的帳號，換手機或電腦也看得到（要先照「打開 Google 登入」設定一次） |
+| 名字、頭貼、登入 | 首頁會用每個人自己的名字打招呼，右上角是自己的頭貼。用 Google 登入後，打卡、軌跡、照片和計畫都存到自己的帳號，換手機或電腦也看得到 |
 | 備份 | 在「首頁」最下面，下載／還原所有紀錄，包含照片、裝備清單和登山計畫 |
 
 畫面的顏色、字型和用語規則寫在 [`DESIGN.md`](DESIGN.md)，之後請 AI 改版時，先請它讀這份檔案。
@@ -48,7 +48,7 @@ python3 tools/release.py
 
 ## 打開 Google 登入
 
-不做這一段，網站一樣能用，只是不會出現登入按鈕，紀錄留在各自的瀏覽器裡。做完之後，每個人用自己的 Google 帳號登入，看到的是自己的名字、頭貼和紀錄。做一次就好。
+`danielgraphy.github.io/baiyue` 已經打開了，不用再做。**自己另外架一份網站的人**，才需要照下面建立自己的 Firebase 專案，並把 [`js/cloudconfig.js`](js/cloudconfig.js) 換成自己的設定。不想要登入，就把它改成 `null`，網站一樣能用，紀錄留在各自的瀏覽器裡。
 
 用的是 Google 的 Firebase（代管登入和資料庫的服務）。免費方案不用信用卡：總共可以放 1 GB，每天讀 5 萬筆、寫 2 萬筆。這是**所有人加起來**的額度，一張照片大約 200～300 KB，放得下三千多張。每天的份用完時，新紀錄會先留在各自的裝置，額度重算後自己補傳，不會被收錢。1 GB 放滿了，就要刪一些照片，或改用付費方案。
 
@@ -60,10 +60,10 @@ python3 tools/release.py
 4. 左邊的「資料庫和儲存空間」→「Firestore」→「建立資料庫」。選 Standard 版、位置選 `asia-east1`（台灣，選了就不能改）、選「正式版模式」。
 5. 還在 Firestore，打開「規則」分頁，把原本的字全部刪掉，貼上 [`firestore.rules`](firestore.rules) 的內容，按「發布」。**這一步不能漏**：它規定每個人只碰得到自己的紀錄。
 6. 回到「專案總覽」，按網頁的圖示 `</>`，取個名字，按「註冊應用程式」。畫面上會出現一段 `firebaseConfig`。
-7. 照 [`js/cloudconfig.js`](js/cloudconfig.js) 裡寫的樣子，把 `apiKey`、`authDomain`、`projectId`、`appId` 貼進去，跑 `python3 tools/release.py`，推上 GitHub。
+7. 把 `js/cloudconfig.js` 裡的 `apiKey`、`authDomain`、`projectId`、`appId` 換成自己的，跑 `python3 tools/release.py`，推上 GitHub。
 
 - 那四個值會公開在網頁裡，這是正常的，它們不是密碼。保護資料的是第 5 步的規則。
-- 要關掉登入：把 `cloudconfig.js` 改回 `null`。存在帳號裡的紀錄還在 Firebase。
+- 要關掉登入：把 `cloudconfig.js` 裡的設定改成 `null`。存在帳號裡的紀錄還在 Firebase。
 - 在 LINE、Facebook 裡面打開的網頁，Google 不給登入，網站會請人改用瀏覽器打開。
 - `vendor/firebase.js` 是 Firebase 官方套件裡用到的部分，要更新就照 `tools/firebase.mjs` 開頭寫的做。
 

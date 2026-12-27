@@ -73,6 +73,7 @@ button.wide + .hint { margin-top: 14px; }
 #tabs button { position: relative; }
 #tabs .i { width: 54px; height: 30px; padding: 4px 0; transition: color .15s linear; }
 #tabs > i { position: absolute; left: 0; top: 0; width: 54px; height: 30px; border-radius: 99px; background: var(--pine); }
+#tabs > i:not([style]) { visibility: hidden; } /* 還不知道在哪一格的時候先不出現 */
 #tabs.ready > i { transition: transform .25s var(--move); }
 #tabs [aria-current=page] { color: var(--ink); font-weight: 700; }
 #tabs [aria-current=page] .i { color: var(--paper); transition-delay: .1s; } /* 等深色的底滑到了再變淺 */

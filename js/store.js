@@ -3,8 +3,8 @@
 // 放在 NAS 時（nas/server.py）：先存這台裝置，再傳到 NAS；連不上就等連上再補傳。
 // 放在 claude.ai 當私人頁面時：存到頁面自己的資料庫，手機和電腦會同步。
 // 照片另外處理：這台裝置存 Blob；NAS 存 base64；claude.ai 放進頁面的檔案空間（assets），資料庫只記編號。
-import { okPlan } from './plan.js';
-const KINDS = ['checkins', 'tracks', 'photos', 'lists']; // lists 放裝備清單和登山計畫
+import { okPlan, okTable } from './plan.js';
+const KINDS = ['checkins', 'tracks', 'photos', 'lists']; // lists 放裝備清單、登山計畫和步程表
 const PLAIN = KINDS.filter(k => k !== 'photos');
 export const hosted = !!window.claude?.use; // 是否在 claude.ai 裡
 
@@ -244,7 +244,7 @@ export async function importAll(text) {
     checkins: v => typeof v.peakId === 'string' && /^\d{4}-\d\d-\d\d$/.test(v.date),
     tracks: v => Array.isArray(v.segs) && v.segs.every(s => typeof s === 'string') && v.stats,
     photos: v => typeof v.checkinId === 'string' && PHOTO.test(v.data),
-    lists: v => v.id === 'gear' ? Array.isArray(v.items) : okPlan(v),
+    lists: v => v.id === 'gear' ? Array.isArray(v.items) : v.id === 'walk' ? okTable(v) : okPlan(v),
   };
   await ready; // 先知道哪些已經有了
   let n = 0; hush++;

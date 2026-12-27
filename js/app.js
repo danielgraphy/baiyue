@@ -5,14 +5,15 @@ import { dist } from './geo.js';
 import { summarize, ACHIEVEMENTS, twDate } from './achievements.js';
 import { createMap } from './map.js';
 import { packPlan, when } from './guardlink.js';
-import { course, schedule, planText, steps, needs, blankPlan, makeRoute, placeMarks, oneWay, autoStops, restop, whenAt, clock, addDays, daysTo } from './plan.js';
+import { course, schedule, planText, steps, needs, blankPlan, makeRoute, placeMarks, oneWay, autoStops, restop, renight, whenAt, clock, addDays, daysTo, setTable } from './plan.js';
+import { readTable } from './pace.js';
 import { defaultGear } from './gear.js';
 import { shrink } from './photos.js';
 import { byDay, yearSummary, drawPoster } from './calendar.js';
 import { sceneDefs } from './scene.js';
 import { ui, $, esc, fmt, km, today, slash, byId, icon, isPhone, remember, toast, md } from './ui.js';
 import { homeView, peaksView, peakRows, peakView, trackView, logView, prepView, peekView, shotRow, photosOf, canShare, gearNow, rulePick } from './views.js';
-import { planNow, planView, newPlanView, stopForm, where, fullName } from './planview.js';
+import { planNow, planView, newPlanView, stopForm, where, spots, fullName } from './planview.js';
 
 document.querySelectorAll('[data-i]').forEach(e => e.insertAdjacentHTML('afterbegin', icon(e.dataset.i)));
 sceneDefs();
@@ -27,6 +28,7 @@ $('[data-act=locate]').hidden = hosted || !navigator.geolocation;
 const view = $('#view'), strip = $('#sync'), scrolls = new Map(); let status = '', newer = null; // 最上面那一條：連線和存檔的狀況，或是有新版本
 const VIEWS = { home: homeView, map: () => '', peaks: peaksView, log: logView, prep: prepView };
 function render(back) {
+  setTable(state.lists.get('walk'));
   const app = $('#app'), tab = ui.tab === 'map' && !isPhone() ? 'home' : ui.tab, peak = byId.get(ui.peak), track = state.tracks.get(ui.track), plan = ui.plan === 'new' ? 'new' : planNow(ui.plan), detail = !!(peak || track || plan);
   app.dataset.tab = tab; app.classList.toggle('detail', detail); if (strip.dataset.key !== status + !!newer) { strip.dataset.key = status + !!newer; strip.innerHTML = status || (newer ? '網站有新版本。<button class="link" data-act="renew">換上新版</button>' : ''); }
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
@@ -125,7 +127,7 @@ const safeName = s => s.replace(/[\\/:*?"<>|\n]/g, '_').slice(0, 60) || 'track';
 const position = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok(p.coords), no, { enableHighAccuracy: true, timeout: 20000 }));
 
 const acts = {
-  back() { const p = trail.pop(); clearShots(); Object.assign(ui, { peak: null, track: null, plan: null, confirm: null, setup: false }, p); render(true); refreshMap(); },
+  back() { const p = trail.pop(); clearShots(); Object.assign(ui, { peak: null, track: null, plan: null, confirm: null, setup: false, proof: false }, p); render(true); refreshMap(); },
   showmap() { const at = ui.peek = here(); ui.peak = ui.track = ui.plan = null; trail = []; clearShots(); ui.tab = 'map'; render(); refreshMap(); if (at.peak) { const p = byId.get(at.peak); map.flyTo(p.lat, p.lng, 110); } else if (at.track) map.fitTrack(state.tracks.get(at.track), 110); else map.fitPlan(routeOf(planNow(at.plan)), 110); },
   unpeek() { ui.peek = null; render(); refreshMap(); },
   kind(b) { ui.kind = b.dataset.v; remember.set('kind', ui.kind); render(); refreshMap(); },
@@ -173,7 +175,7 @@ const acts = {
     const { kind, id } = b.dataset;
     if (ui.confirm !== id) { ui.confirm = id; b.textContent = '再按一次確定刪除'; return; }
     ui.confirm = null; b.disabled = true; b.textContent = '正在刪除…';
-    try { await ready; if (kind === 'checkins') for (const p of photosOf(id)) await remove('photos', p.id); await remove(kind, id); if (kind === 'tracks' || kind === 'lists') { ui.track = ui.plan = null; render(); refreshMap(); } toast('已刪除'); } catch (e) { render(); guardErr(e); }
+    try { await ready; if (kind === 'checkins') for (const p of photosOf(id)) await remove('photos', p.id); await remove(kind, id); if (kind === 'tracks' || kind === 'lists') { ui.track = ui.plan = null; render(); refreshMap(); } if (id === 'walk') resleepAll(); toast('已刪除'); } catch (e) { render(); guardErr(e); }
   },
   async export(b) {
     b.disabled = true;
@@ -191,6 +193,8 @@ const acts = {
   newplan() { ui.aim = null; openDetail({ plan: 'new' }); },
   planpeak(b) { ui.aim = b.dataset.id; openDetail({ plan: 'new' }); $('#bypeak').scrollIntoView({ block: 'center' }); },
   planpick() { $('#planfile').click(); },
+  walkpick() { $('#walkfile').click(); },
+  walkget() { download('步程表.txt', state.lists.get('walk').text, 'text/plain'); },
   plantrack(b) { startFromTrack(b.dataset.id); },
   planfree() { const g = remember.get('guard', {}), day = /^20\d\d-/.test(g.go ?? '') && g.go > today() ? g.go : ''; startPlan({ title: g.title || '新的行程', ...(day ? { date: day.slice(0, 10), starts: [day.slice(11, 16)], back: g.back || '' } : {}), text: g.plan ?? '' }); },
   part(b) { ui.part = b.dataset.v; render(); view.scrollTop = Math.min(view.scrollTop, $('.sheet').offsetTop); },
@@ -295,45 +299,77 @@ $('#planfile').addEventListener('change', async e => {
   } catch (err) { toast(/[\u4e00-\u9fff]/.test(err.message) ? err.message : '這個檔案讀不出來', 6000); }
 });
 
+/* 步程表：先看懂了才存，看不懂就說是哪一行 */
+$('#walkfile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    if (f.size > 3e5) throw new Error('這個檔案太大，應該不是步程表');
+    const text = await f.text(); if (text.includes('\uFFFD')) throw new Error('有些字讀不出來，請把檔案另存成 UTF-8 再匯入');
+    const { name, count } = readTable(text); await save('lists', { id: 'walk', kind: 'walk', text, created: Date.now() }); resleepAll(); toast(`匯入了${name}的 ${count} 段步程，時間都重新排好了`, 5000);
+  } catch (err) { guardErr(err); }
+});
+
 /* 改計畫的欄位。離開欄位才存，打字的時候不會一直跳 */
-const NUM = ['km', 'base', 'pace', 'wait'];
+const NUM = ['km', 'base', 'pace', 'brk', 'wait'];
+view.addEventListener('toggle', e => { if (e.target.matches('.proof')) ui.proof = e.target.open; }, true); // 重畫時保持打開
 view.addEventListener('change', e => {
   const { id, type, checked, value } = e.target; if (!id.startsWith('p-') || !planNow(ui.plan)) return;
   const k = id.slice(2), v = type === 'checkbox' ? checked : NUM.includes(k) ? +value : value.trim();
-  if (k === 'date' && !(/^20\d\d-\d\d-\d\d$/.test(v)) || (NUM.includes(k) && !(v > 0 || (k === 'base' && v === 0 && value)))) return; // 日期還沒填完整
+  if (k === 'date' && !(/^20\d\d-\d\d-\d\d$/.test(v)) || (NUM.includes(k) && !(v > 0 || (['base', 'brk'].includes(k) && v === 0 && value)))) return; // 日期還沒填完整
   if (k.startsWith('go-')) return setPlan(p => { p.starts[+k.slice(3)] = v; });
   if (k === 'start') return setPlan(p => { p.starts[0] = v; });
+  let sleeps = null;
   setPlan(p => {
     if (k === 'date' && p.back) p.back = addDays(p.back.slice(0, 10), daysTo(p.date, v)) + p.back.slice(10); // 自己填的下山時間跟著移
     if (k === 'title' && !v) return;
     p[k] = v;
-    if (k === 'round' || k === 'km') { p.stops = restop(p, p.stops); p.starts = p.starts.slice(0, 1); }
+    if (k === 'round' || k === 'km') resleep(p, () => { p.stops = restop(p, p.stops); p.starts = p.starts.slice(0, 1); });
+    if (k === 'pace' || k === 'brk') resleep(p, () => { if (renight(p)) sleeps = p.stops.filter(s => s.night).length; });
   });
+  if (sleeps !== null) toast(`過夜的地方重新挑過了，現在是${sleeps ? ` ${sleeps + 1} 天 ${sleeps} 夜` : '當天來回'}`, 4000);
 });
 /* 切到別的 App 或離開網站前，先把打到一半的存起來 */
 const park = () => { if (view.contains(document.activeElement)) document.activeElement.blur(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) park(); }); addEventListener('pagehide', park);
 
+/** 過夜的地方會變的時候：要不要申請山屋也跟著變，除非自己改過 */
+function resleep(p, f) { const was = needs(p); f(); const now = needs(p); for (const k in now) if (p.need?.[k] === was[k]) p.need[k] = now[k]; }
+/** 換了步程表，還沒出發的計畫都重新挑過夜的地方 */
+function resleepAll() {
+  setTable(state.lists.get('walk'));
+  for (const v of state.lists.values()) if (v.kind === 'plan' && v.date >= today() && renight(structuredClone(v))) setPlan(p => resleep(p, () => renight(p)), v.id);
+}
+
 /* 加一站、改一站 */
 /** 過夜的地方變了，那天之後自己填的出發時間就對不上了，改回自動 */
 const resetStarts = (p, d) => { p.starts = p.starts.slice(0, 1 + p.stops.filter(s => s.night && s.d < d).length); };
 function saveStop(f) {
-  const i = f.dataset.i === '' ? null : +f.dataset.i, val = id => f.querySelector('#s-' + id), s = { name: val('name').value.trim() }; if (!s.name) return;
+  const i = f.dataset.i === '' ? null : +f.dataset.i, val = id => f.querySelector('#s-' + id), s = { name: val('name').value.trim() }, w = val('walk'), min = Math.round(+w?.value) || 0; if (!s.name) return;
   if (val('d')) Object.assign(s, { d: +val('d').value, rest: +val('rest').value, night: val('night').checked });
   $('#stop').close();
   setPlan(p => {
     const L = p.stops.at(-1).d; if (s.d !== undefined) s.d = Math.min(Math.max(s.d, 50), L - 50);
     const old = i === null ? null : p.stops[i]; if (i !== null && !old) return;
-    if (old) p.stops[i] = { ...old, ...s, own: i > 0 && i < p.stops.length - 1 }; else p.stops.push({ ...s, own: true, kind: s.night ? 'hut' : 'mark' });
+    const now = old ? { ...old, ...s, own: i > 0 && i < p.stops.length - 1 } : { ...s, own: true, kind: s.night ? 'hut' : 'mark' };
+    if (old) p.stops[i] = now; else p.stops.push(now);
     p.stops.sort((a, b) => a.d - b.d);
+    if (old && old.d !== now.d) for (const t of p.stops) if (t.walk?.[0] === old.d) t.walk = [now.d, t.walk[1]]; // 這一站挪了位置，下一站填的步程還是從這裡算起
+    const prev = p.stops[p.stops.indexOf(now) - 1];
+    if (w && prev) { if (min > 0) now.walk = [prev.d, min]; else if (w.dataset.had || now.d !== old?.d) delete now.walk; } // 清空就是改回自動
     if (s.d !== undefined && (!!old?.night !== s.night || (s.night && old.d !== s.d))) resetStarts(p, Math.min(old?.d ?? s.d, s.d));
   });
 }
-$('#stop').addEventListener('input', e => { if (e.target.id === 's-d') $('#s-at').textContent = where(planNow(ui.plan), +e.target.value); });
+$('#stop').addEventListener('input', e => {
+  const p = planNow(ui.plan), put = d => { $('#s-d').value = d; $('#s-at').textContent = where(p, d); };
+  if (e.target.id === 's-d') $('#s-at').textContent = where(p, +e.target.value);
+  if (e.target.id === 's-name' && $('#stopform').dataset.i === '') { // 新加的一站，選了路線上有的名字，就直接移到那裡
+    const all = spots(p).filter(m => m[1] === e.target.value.trim()), hit = all.find(m => !p.stops.some(t => Math.abs(t.d - m[0]) < 100)) ?? all[0]; if (hit) put(hit[0]);
+  }
+});
 /* 手指或滑鼠在高度圖上移動：顯示那裡是第幾公里、多高、幾點走到 */
 function scrub(e) {
   const box = e.target.closest?.('[data-scrub] > div'), p = box && planNow(ui.plan); if (!p) return;
-  const r = box.getBoundingClientRect(), c = course(p), v = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), t = whenAt(p, schedule(p), v * c.len), u = box.querySelector('u');
+  const r = box.getBoundingClientRect(), c = course(p), v = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), t = whenAt(schedule(p), v * c.len), u = box.querySelector('u');
   u.hidden = false; u.style.left = `${v * 100}%`; $('#scrub').textContent = `${(v * c.len / 1000).toFixed(1)} 公里，${fmt(c.ele(v * c.len))} 公尺，${p.stops.some(s => s.night) ? `第 ${t.day + 1} 天 ` : ''}${clock(t.min)}`;
 }
 for (const t of ['pointerdown', 'pointermove']) view.addEventListener(t, scrub);

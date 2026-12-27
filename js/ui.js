@@ -45,7 +45,7 @@ export const bar = v => `<span class="bar"><i style="width:${(v * 100).toFixed(1
 export const trio = l => `<dl class="trio">${l.map(([t, v, u]) => `<div><dt>${t}</dt><dd>${v}</dd><dd class="u">${u}</dd></div>`).join('')}</dl>`;
 export const delBtn = (kind, id, text = '刪除') => `<button class="del" data-act="del" data-kind="${kind}" data-id="${esc(id)}">${ui.confirm === id ? '再按一次確定刪除' : text}</button>`;
 export const nav = (map = true) => `<div class="nav"><button class="round" data-act="back" aria-label="返回">${icon('arrow-left')}</button>${map ? `<button class="round phone" data-act="showmap" aria-label="在地圖上看">${icon('map')}</button>` : ''}</div>`;
-export const opts = (o, on) => Object.entries(o).map(([k, v]) => `<option value="${k}"${k === String(on) ? ' selected' : ''}>${v}</option>`).join('');
+export const opts = (o, on) => (Array.isArray(o) ? o : Object.entries(o)).map(([k, v]) => `<option value="${k}"${String(k) === String(on) ? ' selected' : ''}>${v}</option>`).join('');
 
 /** 路線縮圖：把軌跡畫成一條小小的線 */
 const glyphs = new Map();

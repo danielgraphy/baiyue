@@ -1,7 +1,8 @@
 // 登山計畫的畫面：計畫清單、每一站的時間、倒數清單、計畫書。按下去會怎樣，寫在 app.js。
 import { PEAKS } from './peaks.js';
 import { state, hosted } from './store.js';
-import { course, schedule, todos, clock, hm, daysTo, PACES, NEEDS, BREAK, myPace, oneWay } from './plan.js';
+import { course, schedule, todos, clock, hm, daysTo, PACES, RESTS, NEEDS, myPace, oneWay, paceOf, paceText, restOf, legText, legLine, howTimed } from './plan.js';
+import { tableNow } from './pace.js';
 import { when } from './guardlink.js';
 import { scene, mini } from './scene.js';
 import { ui, esc, fmt, km, today, byId, icon, nav, seg, bar, trio, delBtn, opts, routeGlyph, md } from './ui.js';
@@ -47,8 +48,15 @@ export function tripCard() {
 export function planList() {
   const all = plans(), now = coming(), old = all.filter(p => !now.includes(p)).reverse(), p = now[0], n = p && daysTo(today(), p.date);
   return [p ? `<h1>${n > 0 ? `還有 <b>${n}</b> 天` : n === 0 ? '今天出發' : '還在山上'}</h1><p>${esc(p.title)}</p>` : '<h1>排好時間<br>再上山</h1>',
-    all.length ? `<ul class="list plans">${now.map(row).join('')}</ul><button class="wide solid" data-act="newplan">${icon('plus')}排新的行程</button>${old.length ? `<h2>走過的計畫</h2><ul class="list plans">${old.map(row).join('')}</ul>` : ''}`
-      : `<p>選一條路線，就會算出每一站幾點到、天黑前走不走得完，列出出發前要做的事，再做成一份計畫書，也可以傳給家人。</p>${starters()}`];
+    (all.length ? `<ul class="list plans">${now.map(row).join('')}</ul><button class="wide solid" data-act="newplan">${icon('plus')}排新的行程</button>${old.length ? `<h2>走過的計畫</h2><ul class="list plans">${old.map(row).join('')}</ul>` : ''}`
+      : `<p>選一條路線，就會算出每一站幾點到、天黑前走不走得完，列出出發前要做的事，再做成一份計畫書，也可以傳給家人。</p>${starters()}`) + tableCard()];
+}
+/** 步程表：地圖上寫好的時間 */
+function tableCard() {
+  const T = tableNow();
+  return `<div class="quiet" id="walktable"><h2>${T ? `照${esc(T.name)}時間排` : '照地圖上的時間排'}</h2>${T
+    ? `<p>這份步程表有 ${fmt(T.count)} 段。路線經過的，就用它的時間；沒寫到的，才用公式估。</p><div class="row"><button data-act="walkpick">換一份</button><button data-act="walkget">下載來改</button>${delBtn('lists', 'walk', '移除')}</div>`
+    : `<p>有步程表的話，每一段會照地圖上寫的時間排，例如上河文化的步程。那些數字有著作權，網站裡不能附，要自己匯入。沒有的話，時間用公式估。</p><div class="row"><button data-act="walkpick">匯入步程表</button></div>`}</div>`;
 }
 /** 開始排行程的幾種方法 */
 function starters() {
@@ -74,13 +82,13 @@ export function planView(p) {
 
 /* 時間 */
 const live = 'data-live'; // 這種欄位的內容跟著計畫走，重畫時不用保留舊的
-function setup(p, c) {
-  const mine = myPace([...state.tracks.values()]), paces = Object.fromEntries(Object.values(PACES).map(([t, v]) => [v, t])), own = mine && Math.round(mine * 100) / 100;
-  if (own && !(own in paces)) paces[own] = `照我以前的速度（${own < 1 ? `比一般快 ${Math.round((1 - own) * 100)}%` : `比一般慢 ${Math.round((own - 1) * 100)}%`}）`;
-  if (!(p.pace in paces)) paces[p.pace] = `一般的 ${p.pace} 倍時間`;
+function setup(p, c, name) {
+  const list = PACES.map(o => [...o]), mine = c && myPace([...state.tracks.values()]), own = mine && Math.round(mine.v * 100) / 100, pace = paceOf(p), at = v => list.find(o => o[0] === v) ?? list[list.push([v, '']) - 1];
+  at(pace); if (own) at(own)[1] = '我以前的速度'; list.sort((a, b) => a[0] - b[0]);
   return `<div class="card" id="setup"><label for="p-title">名稱</label><input id="p-title" ${live} maxlength="60" value="${esc(p.title)}">
     <label for="p-date">出發日期</label><input id="p-date" ${live} type="date" value="${esc(p.date)}">
-    ${c ? `<label for="p-pace">走路速度</label><select id="p-pace" ${live}>${opts(paces, p.pace)}</select>
+    ${c ? `<label for="p-pace">走路速度</label><select id="p-pace" ${live}>${opts(list.map(([v, t]) => [v, paceText(v, name) + (t && `，${t}`)]), pace)}</select>
+    <label for="p-brk">路上休息</label><select id="p-brk" ${live}>${opts(RESTS, restOf(p))}</select>
     ${p.route ? '' : `<div class="two"><div><label for="p-km">單程幾公里</label><input id="p-km" ${live} type="number" inputmode="decimal" min="0.1" max="60" step="0.1" value="${+p.km}"></div><div><label for="p-base">登山口海拔幾公尺</label><input id="p-base" ${live} type="number" inputmode="numeric" min="0" max="3900" value="${+p.base}"></div></div>`}
     <label class="check"><input id="p-round" type="checkbox" ${p.round ? 'checked' : ''}><span>走原路回來</span></label>` : `
     <div class="two"><div><label for="p-start">幾點出發</label><input id="p-start" ${live} type="time" value="${esc(p.starts[0] || '07:00')}"></div><div><label for="p-back">什麼時候下山</label><input id="p-back" ${live} type="datetime-local" value="${esc(p.back || `${p.date}T17:00`)}"></div></div>
@@ -90,17 +98,20 @@ function setup(p, c) {
 const slope = l => { const u = Math.round(l.up / 10) * 10, d = Math.round(l.down / 10) * 10, t = [u >= 20 && `上升 ${fmt(u)}`, d >= 20 && `下降 ${fmt(d)}`].filter(Boolean); return t.length ? `${t.join('、')} 公尺` : '大致是平路'; };
 function timePart(p, s, c) {
   if (!c) return `${setup(p, c)}${s.back <= s.go ? `<p class="warn bad">${icon('triangle-alert')}<span>下山時間要比出發晚，請改一下。</span></p>` : ''}<div class="row">${delBtn('lists', p.id, '刪除計畫')}</div>`;
-  const pace = Object.values(PACES).find(([, v]) => v === p.pace)?.[0] ?? '自己的';
-  return `${ui.setup ? setup(p, c) : `<div class="gist"><p>${md(p.date)}出發，${span(s)}<br>${pace}速度${p.round ? '，走原路回來' : ''}</p><button data-act="setup">${icon('pencil')}修改</button></div>`}
+  const T = tableNow(), name = s.maps.length ? esc(T.name) : '步程';
+  return `${ui.setup ? setup(p, c, name) : `<div class="gist"><p>${md(p.date)}出發，${span(s)}<br>${paceText(paceOf(p), name)}${p.round ? '，走原路回來' : ''}</p><button data-act="setup">${icon('pencil')}修改</button></div>`}
     ${trio([['距離', km(c.len), '公里'], ['爬升', fmt(c.up), '公尺'], ['最高', fmt(s.max), '公尺']])}
     ${!p.round && c.map && oneWay(p.route) ? `<p class="warn bad">${icon('triangle-alert')}<span>這條路線停在山上，還沒算下山的時間。要走原路回來，請按「修改」，勾選「走原路回來」。</span></p>` : ''}
     ${chart(p, s, c)}
-    ${s.days.map((d, k) => day(d, k, s.days.length)).join('')}
+    ${s.days.map((d, k) => day(d, k, s.days.length, p)).join('')}
     <button class="wide" data-act="stop">${icon('plus')}加一站</button>
     ${p.flat ? `<p class="warn bad">${icon('triangle-alert')}<span>這個 GPX 沒有海拔，時間只照距離算，遇到上坡會慢很多。</span></p>` : ''}
-    <p class="hint">時間是估的：平路每小時 3.5 公里，上坡每小時 300 公尺，下坡每小時 500 公尺，每走 1 小時休息 ${BREAK} 分鐘。背很重、下雨或路不好走時會更慢，記得多留時間。${p.route ? '' : '沒有 GPX，所以當作一路平均往上爬。'}</p>
+    <p class="hint">${esc(howTimed(p, s))}下雨或路不好走時會更慢，記得多留時間。</p>
+    ${T ? '' : '<button class="link" data-act="walkpick">匯入步程表，照地圖上的時間排</button>'}${s.maps.length ? proof(s, T) : ''}
     <div class="row">${delBtn('lists', p.id, '刪除計畫')}</div>`;
 }
+/** 用到步程表的每一段，列出來和原圖對 */
+const proof = (s, T) => `<details class="card proof"${ui.proof ? ' open' : ''}><summary>核對${esc(T.name)}的每一段</summary><ul>${s.used.map(l => `<li><span>${esc(l.from)}到${esc(l.to)}${l.pack && `，${l.pack}`}</span><b>${l.min} 分</b></li>`).join('')}</ul>${T.link ? `<a href="${esc(T.link)}" target="_blank" rel="noopener">看原圖</a>` : ''}</details>`;
 /** 高度圖：每天深淺不同，圓點是停的地方。手指在上面滑，會顯示幾點走到那裡 */
 function chart(p, s, c) {
   const lo = Math.floor(c.min / 100) * 100, r = Math.max(c.max - lo, 300), x = d => +(d / c.len * 400).toFixed(1), y = e => +(104 - (e - lo) / r * 90).toFixed(1), step = c.len / 200;
@@ -111,28 +122,31 @@ function chart(p, s, c) {
     ${p.stops.slice(1, -1).map(t => `<i class="${t.night ? 'night' : ''}" style="left:${(t.d / c.len * 100).toFixed(1)}%;top:${(y(c.ele(t.d)) / 110 * 100).toFixed(1)}%"></i>`).join('')}<u hidden></u></div>
     ${s.days.length > 1 ? `<p class="spans">${s.days.map((d, k) => `<span style="flex:${Math.round(cut[k + 1] - cut[k])}">第 ${k + 1} 天</span>`).join('')}</p>` : ''}</figure>`;
 }
-function day(d, k, n) {
+function day(d, k, n, p) {
   const last = d.stops.length - 1;
   return `<section class="day1"><header><h2>${n > 1 ? `第 ${k + 1} 天` : '每一站的時間'}</h2><label for="p-go-${k}">幾點出發<input id="p-go-${k}" ${live} type="time" value="${clock(d.start)}"></label></header>
     <p class="hint">${md(d.date)}，${clock(d.sun.rise)} 日出，${clock(d.sun.set)} 日落${d.auto ? '。出發時間是照日落自動排的' : ''}</p>
     ${d.warn.map(([t, m]) => `<p class="warn${t === 'late' ? ' bad' : ''}">${icon(t === 'dark' ? 'moon' : 'triangle-alert')}<span>${m}</span></p>`).join('')}
     <ol class="line stops">${d.stops.map((t, i) => { const leg = d.stops[i + 1]?.leg, night = i === last && k < n - 1; return `<li><time>${clock(t.arrive)}</time><i>${icon(night ? 'tent' : i === 0 ? 'signpost' : t.kind === 'peak' ? 'mountain' : i === last ? 'flag' : t.kind === 'hut' ? 'house' : 'map-pin')}</i>
-      <div><button data-act="stop" data-v="${t.i}"><b>${esc(t.name)}</b><small>${fmt(t.ele)} 公尺${night ? '，過夜' : t.rest ? `，停 ${hm(t.rest)}` : ''}</small></button>${leg ? `<p>走 ${km(leg.len)} 公里，${slope(leg)}，${hm(leg.min)}</p>` : ''}</div></li>`; }).join('')}</ol>
+      <div><button data-act="stop" data-v="${t.i}"><b>${esc(t.name)}</b><small>${fmt(t.ele)} 公尺${night ? '，過夜' : t.rest ? `，停 ${hm(t.rest)}` : ''}</small></button>${leg ? `<p>走 ${km(leg.len)} 公里，${slope(leg)}<br>${esc(legLine(leg, p))}</p>` : ''}</div></li>`; }).join('')}</ol>
     ${d.turn ? `<p class="fact">${icon('clock')}<span>最晚 ${clock(d.turn.at)} 要離開${esc(d.turn.name)}，才能在天黑前 1 小時走到。</span></p>` : ''}
     ${k === 0 && n > 1 ? `<p class="fact">${icon('tent')}<span>過夜的地方是照路線選的，可能在整修或客滿，申請前先到官網確認。想換地方，就點那一站，勾「在這裡過夜」。</span></p>` : ''}</section>`;
 }
 /** 加一站、改一站的對話框。i 是第幾站，null 是新加的 */
 export function stopForm(p, i) {
-  const c = course(p), S = p.stops, end = i === 0 || i === S.length - 1;
+  const c = course(p), S = p.stops, end = i === 0 || i === S.length - 1, prev = S[i - 1], leg = prev && schedule(p).days.flatMap(d => d.stops.slice(1)).find(t => t.i === i)?.leg, own = prev && S[i].walk && Math.abs(S[i].walk[0] - prev.d) < 1 ? S[i].walk[1] : '';
   let gap = 0; S.forEach((s, j) => { if (j && s.d - S[j - 1].d > S[gap + 1].d - S[gap].d) gap = j - 1; });
   const s = i === null ? { d: Math.round((S[gap].d + S[gap + 1].d) / 2), name: '', rest: 10 } : S[i], x = d => (d / c.len * 400).toFixed(1), lo = Math.floor(c.min / 100) * 100, r = Math.max(c.max - lo, 300), y = e => (64 - (e - lo) / r * 56).toFixed(1), every = Math.max(1, Math.floor(c.pts.length / 200));
   return `<form id="stopform" data-i="${i ?? ''}"><h2 id="stop-title">${i === null ? '加一站' : '改這一站'}</h2>
-    <label for="s-name">名稱</label><input id="s-name" required maxlength="30" autocomplete="off" list="marks" value="${esc(s.name)}" placeholder="例如 水源地、午餐"><datalist id="marks">${[...new Set((p.marks ?? []).map(m => m[1]))].map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+    <label for="s-name">名稱</label><input id="s-name" required maxlength="30" autocomplete="off" list="marks" value="${esc(s.name)}" placeholder="例如 水源地、午餐"><datalist id="marks">${[...new Set(spots(p).map(m => m[1]))].map(m => `<option value="${esc(m)}">`).join('')}</datalist>
     ${end ? '' : `<label for="s-d">在路線的哪裡</label><div class="slide"><svg viewBox="0 0 400 66" preserveAspectRatio="none" aria-hidden="true"><path d="M0 66L${c.pts.filter((q, j) => j % every === 0 || q[0] === c.top || j === c.pts.length - 1).map(q => `${x(q[0])} ${y(q[1])}`).join('L')}L400 66Z"/></svg><input id="s-d" type="range" min="0" max="${Math.round(c.len)}" step="10" value="${s.d}" aria-describedby="s-at"></div><p id="s-at">${where(p, s.d)}</p>
     <label for="s-rest">停多久</label><select id="s-rest">${[...new Set([0, 5, 10, 15, 20, 30, 40, 60, 90, 120, s.rest])].sort((a, b) => a - b).map(m => `<option value="${m}"${m === s.rest ? ' selected' : ''}>${m ? hm(m) : '不停'}</option>`).join('')}</select>
     <label class="check"><input id="s-night" type="checkbox" ${s.night ? 'checked' : ''}><span>在這裡過夜<small>隔天從這裡出發</small></span></label>`}
+    ${i === 0 ? '' : `<label for="s-walk">從上一站走到這裡，步程幾分鐘</label><input id="s-walk" type="number" inputmode="numeric" min="1" max="1440" step="1" value="${own}" data-had="${own}" placeholder="自動" aria-describedby="s-walk-hint"><p class="hint" id="s-walk-hint">空著就自動算${leg && !own ? `，現在是${esc(legText(leg))}` : ''}。地圖上寫幾分，就填幾分，速度和休息會另外算。</p>`}
     <div class="row">${i === null || end ? '' : '<button type="button" class="del" data-act="dropstop">拿掉這一站</button>'}<button type="button" data-act="closestop">取消</button><button class="solid">${i === null ? '加進行程' : '存好'}</button></div></form>`;
 }
+/** 路線上叫得出名字的點：GPX 裡標好的，加上步程表有的 → [[第幾公尺, 名字], …] */
+export const spots = p => [...p.marks ?? [], ...course(p)?.spots ?? []];
 export const where = (p, d) => { const c = course(p); return `第 ${(d / 1000).toFixed(1)} 公里，海拔 ${fmt(c.ele(d))} 公尺`; };
 
 /* 倒數 */

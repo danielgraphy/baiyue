@@ -1,5 +1,5 @@
 // 計畫書：把一份登山計畫畫成幾頁 A4，再包成 PDF。全部在瀏覽器裡做，不會傳到別的地方。
-import { course, schedule, clock, hm, NEEDS, PACES } from './plan.js';
+import { course, schedule, clock, hm, NEEDS, paceOf, legLine, howTimed } from './plan.js';
 import { dist, loadDem, heightAt } from './geo.js';
 import { PEAKS } from './peaks.js';
 import { GROUPS } from './gear.js';
@@ -117,16 +117,20 @@ function drawProfile(g, X, Y, w, h, c, s, no) {
 }
 
 /* ---------- 每一天的時間表 ---------- */
-function dayTable(b, d, k, s, no) {
+function dayTable(b, d, k, s, no, p) {
   const n = d.stops.length, more = k < s.days.length - 1, notes = [...(d.turn ? [[`最晚 ${clock(d.turn.at)} 要離開${d.turn.name}，才能在天黑前 1 小時走到。`, { weight: 700 }]] : []), ...d.warn.map(([t, m]) => [m, { color: t === 'late' ? ALERT : INK }])];
-  b.room(Math.min(110 + n * 52 + notes.length * 36, 900)); // 表格和下面的提醒盡量放在同一頁
+  b.room(Math.min(110 + n * 66 + notes.length * 36, 1000)); // 表格和下面的提醒盡量放在同一頁
   b.text(s.days.length > 1 ? `第 ${k + 1} 天` : md(d.date), M, b.y + 30, serif(29)); b.text(`${s.days.length > 1 ? `${md(d.date)}，` : ''}${clock(d.sun.rise)} 日出，${clock(d.sun.set)} 日落`, W - M, b.y + 28, sans(21), SOFT, 'right'); b.y += 50;
   const cols = [M, M + 104, M + 484, M + 586, W - M]; ['時間', '地點', '海拔', '停留'].forEach((t, i) => b.text(t, cols[i] + (i === 1 ? 44 : 0), b.y + 24, sans(18), SOFT)); b.text('走到下一站', cols[4], b.y + 24, sans(18), SOFT, 'right'); b.y += 36;
   d.stops.forEach((t, i) => {
-    const f = sans(23, 700), rows = wrap(t.name, 320, f), h = rows.length * 30 + 22, leg = d.stops[i + 1]?.leg; b.room(h); b.rule(b.y); const y = b.y + 36, num = no[t.i], dark = !!t.night;
+    const f = sans(23, 700), rows = wrap(t.name, 320, f), leg = d.stops[i + 1]?.leg, h = Math.max(rows.length * 30 + 22, leg ? 70 : 0); b.room(h); b.rule(b.y); const y = b.y + 36, num = no[t.i], dark = !!t.night;
     b.text(clock(t.arrive), cols[0], y, serif(25)); b.draw(g => badge(g, cols[1] + 15, y - 9, num, dark, 14)); rows.forEach((r, j) => b.text(r, cols[1] + 44, y + j * 30, f));
     b.text(fmt(t.ele), cols[2], y, sans(21)); b.text(i === n - 1 && more ? '過夜' : t.rest ? hm(t.rest) : '', cols[3], y, sans(21));
-    if (leg) { const way = `${km(leg.len)} 公里，${leg.up >= 15 ? `升 ${fmt(Math.round(leg.up / 10) * 10)}` : ''}${leg.up >= 15 && leg.down >= 15 ? '、' : ''}${leg.down >= 15 ? `降 ${fmt(Math.round(leg.down / 10) * 10)}` : ''}${leg.up < 15 && leg.down < 15 ? '平路' : ''}，${hm(leg.min)}`; b.text(way, cols[4], y, sans(Math.min(20, Math.floor(20 * 380 / wide(way, sans(20))))), INK, 'right'); }
+    if (leg) { // 兩行：路怎麼走、要走多久。太長就縮小一點
+      const up = Math.round(leg.up / 10) * 10, down = Math.round(leg.down / 10) * 10, put = (t, y, size, color) => b.text(t, cols[4], y, sans(Math.min(size, Math.floor(size * 380 / wide(t, sans(size))))), color, 'right');
+      put(`${km(leg.len)} 公里，${[up >= 20 && `升 ${fmt(up)}`, down >= 20 && `降 ${fmt(down)}`].filter(Boolean).join('、') || '平路'}`, y - 4, 20, INK);
+      put(legLine(leg, p, true), y + 22, 19, SOFT);
+    }
     b.y += h;
   });
   b.rule(b.y); b.y += 12;
@@ -170,8 +174,8 @@ export async function makeBook(p, { gear, climbs }) {
       b.title('高度變化', 480); const top = b.y + 26; b.draw(g => drawProfile(g, M, top, IN, 296, c, s, no));
     }
     b.next(); b.title('時間表');
-    b.para(`${Object.values(PACES).find(([, v]) => v === p.pace)?.[0] ?? '自己的'}速度估的：平路每小時 3.5 公里，上坡每小時 300 公尺，下坡每小時 500 公尺，每走 1 小時休息 10 分鐘（已經算在裡面）${p.pace === 1 ? '' : `，再乘上 ${p.pace}`}。`, { size: 19, color: SOFT }); b.y += 22;
-    s.days.forEach((d, i) => dayTable(b, d, i, s, no));
+    b.para(`${howTimed(p, s)}${paceOf(p) === 1 ? '' : `走路時間都乘上 ${paceOf(p)}。`}`, { size: 19, color: SOFT }); b.y += 22;
+    s.days.forEach((d, i) => dayTable(b, d, i, s, no, p));
   }
 
   /* 撤退、裝備、經驗 */

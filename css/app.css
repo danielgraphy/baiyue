@@ -368,6 +368,16 @@ button.wide + .hint { margin-top: 14px; }
 .stops b { font-weight: 600; overflow-wrap: anywhere; }
 .stops small { display: block; color: var(--soft); }
 .stops p { margin: 0 0 14px; font-size: 14px; color: var(--soft); }
+.proof { padding: 4px 20px; }
+.proof summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-weight: 500; cursor: pointer; list-style: none; }
+.proof summary::-webkit-details-marker { display: none; }
+.proof summary::after { content: ""; width: 9px; height: 9px; margin: -4px 5px 0 0; flex: none; border: solid var(--moss); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.proof[open] summary::after { margin-top: 5px; transform: rotate(225deg); }
+.proof ul { margin: 0; padding: 0; list-style: none; }
+.proof li { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.proof li span { overflow-wrap: anywhere; }
+.proof li b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.proof a { display: flex; align-items: center; min-height: 48px; border-top: 1px solid var(--line); }
 #book { width: min(760px, 100vw); padding-top: 14px; }
 #book header { position: sticky; z-index: 1; top: -14px; display: flex; align-items: center; justify-content: space-between; margin: -14px -22px 0; padding: 14px 22px; background: var(--paper); }
 #book h2 { margin: 0; }
@@ -379,6 +389,7 @@ button.wide + .hint { margin-top: 14px; }
 .slide path { fill: #b9c6b0; }
 .slide input { display: block; min-height: 44px; margin-top: -18px; padding: 0; border: 0; background: none; accent-color: var(--pine); }
 #s-at { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+#stopform .hint { margin: 8px 0 0; }
 
 /* ---- 海拔尺 ---- */
 .ruler { margin-bottom: 20px; }

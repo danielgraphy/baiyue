@@ -2,6 +2,7 @@ import { PEAKS } from './peaks.js';
 import { state, init, ready, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, trouble, guardUrl, photoSrc, account, enter, leave, strays, adopt, sync } from './store.js';
 import * as cloud from './cloud.js';
 import { who, meet, meSheet, syncLine, canLogin } from './me.js';
+import * as motion from './motion.js';
 import { parseGpx, fillElevation, analyze, findSummits, compact, simplify, encode, decode, toGpx, SURE } from './gpx.js';
 import { dist } from './geo.js';
 import { summarize, ACHIEVEMENTS, twDate } from './achievements.js';
@@ -13,7 +14,7 @@ import { defaultGear } from './gear.js';
 import { shrink, portrait } from './photos.js';
 import { byDay, yearSummary, drawPoster } from './calendar.js';
 import { sceneDefs } from './scene.js';
-import { ui, $, esc, fmt, km, today, slash, byId, icon, isPhone, remember, toast, md } from './ui.js';
+import { ui, $, esc, fmt, km, today, slash, byId, icon, isPhone, calm, remember, toast, md } from './ui.js';
 import { homeView, peaksView, peakRows, peakView, trackView, logView, prepView, peekView, shotRow, photosOf, canShare, gearNow, rulePick } from './views.js';
 import { planNow, planView, newPlanView, stopForm, where, spots, fullName } from './planview.js';
 
@@ -29,29 +30,56 @@ $('[data-act=locate]').hidden = hosted || !navigator.geolocation;
 /* ---------- 畫面 ---------- */
 const view = $('#view'), strip = $('#sync'), scrolls = new Map(); let status = '', newer = null; // 最上面那一條：連線和存檔的狀況，或是有新版本
 const VIEWS = { home: homeView, map: () => '', peaks: peaksView, log: logView, prep: prepView };
-function render(back) {
+/** how 是怎麼來到這一頁的：'in' 往下一層、'out' 回上一層、'tab' 換分頁（回到上次看到的地方）、'jump' 從別頁的按鈕跳過去、'seg' 換分段。
+    同一頁重畫就不用給；'soft' 是資料變了順便看看，畫面如果一模一樣就不動，正在播的動畫才不會被切斷 */
+let shownHtml = '';
+/** 有沒有哪一格填的東西沒被接受（例如把名稱清空），要重畫才會變回來 */
+const strayed = () => [...view.querySelectorAll('[data-live]')].some(e => e !== document.activeElement && (e.matches('select') ? !e.selectedOptions[0]?.defaultSelected : e.value !== e.defaultValue));
+function render(how) {
   setTable(state.lists.get('walk'));
   const app = $('#app'), tab = ui.tab === 'map' && !isPhone() ? 'home' : ui.tab, peak = byId.get(ui.peak), track = state.tracks.get(ui.track), plan = ui.plan === 'new' ? 'new' : planNow(ui.plan), detail = !!(peak || track || plan);
-  app.dataset.tab = tab; app.classList.toggle('detail', detail); if (strip.dataset.key !== status + !!newer) { strip.dataset.key = status + !!newer; strip.innerHTML = status || (newer ? '網站有新版本。<button class="link" data-act="renew">換上新版</button>' : ''); }
+  const old = view.dataset.key, key = peak ? 'peak ' + ui.peak : track ? 'track ' + ui.track : plan ? 'plan ' + ui.plan : [tab, tab === 'log' && ui.log, tab === 'prep' && ui.prep].join(' '), same = old === key;
+  const html = peak ? peakView(peak) : track ? trackView(track) : plan === 'new' ? newPlanView() : plan ? planView(plan) : VIEWS[tab]();
+  const place = () => { app.dataset.tab = tab; app.classList.toggle('detail', detail); }, top = view.scrollTop, line = status || (newer ? '網站有新版本。<button class="link" data-act="renew">換上新版</button>' : '');
+  if (strip.dataset.key !== line) { const y = strip.offsetHeight; strip.dataset.key = line; strip.innerHTML = line; motion.push(view, strip.offsetHeight - y); }
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
-  // 重畫時保留還沒送出的欄位、游標和捲動位置
-  const keep = [...view.querySelectorAll('input[id],textarea[id],select[id]')].filter(e => !e.matches('[data-live]')).map(e => [e.id, e.value]), field = document.activeElement, f = field?.id, caret = field?.selectionStart, top = view.scrollTop;
-  const old = view.dataset.key, key = peak ? 'peak ' + ui.peak : track ? 'track ' + ui.track : plan ? 'plan ' + ui.plan : [tab, tab === 'log' && ui.log, tab === 'prep' && ui.prep].join(' ');
-  const html = peak ? peakView(peak) : track ? trackView(track) : plan === 'new' ? newPlanView() : plan ? planView(plan) : VIEWS[tab](), filling = old === key && view.contains(field) && field.matches('input[id]:not([type=checkbox]),textarea[id],select[id]');
-  if (!filling || !graft(view, Object.assign(document.createElement('div'), { innerHTML: html }), field)) view.innerHTML = html;
-  if (old === key) {
+  const kept = same && how === 'soft' && html === shownHtml && !strayed(); shownHtml = html;
+  if (kept) place();
+  else if (same) {
+    // 重畫時保留還沒送出的欄位、游標和捲動位置
+    const keep = [...view.querySelectorAll('input[id],textarea[id],select[id]')].filter(e => !e.matches('[data-live]')).map(e => [e.id, e.value]), field = document.activeElement, f = field?.id, caret = field?.selectionStart;
+    const filling = view.contains(field) && field.matches('input[id]:not([type=checkbox]),textarea[id],select[id]'), was = motion.look(view), waited = view.querySelector('.bone'); place();
+    if (!filling || !graft(view, Object.assign(document.createElement('div'), { innerHTML: html }), field)) view.innerHTML = html;
+    if (waited && !view.querySelector('.bone')) motion.appear(view);
     for (const [id, v] of keep) { const e = document.getElementById(id); if (e && e !== field && view.contains(e)) e.value = v; }
     const e = f && document.getElementById(f); if (e && e !== document.activeElement && view.contains(e)) { e.focus({ preventScroll: true }); try { e.setSelectionRange(caret, caret); } catch { /* 日期欄位沒有游標 */ } }
-    view.scrollTop = top;
-  } else { scrolls.set(old, top); view.scrollTop = back === true ? scrolls.get(key) ?? 0 : 0; }
-  view.dataset.key = key;
-  const wide = $('.ruler .scroll'); if (wide) wide.scrollLeft = 1e6; // 路線很多時從最高的那一頭看起
-  const pills = $('.pills:not(.two)'), on = pills?.querySelector('[aria-pressed=true]'); if (on) pills.scrollLeft = on.offsetLeft - (pills.clientWidth - on.offsetWidth) / 2;
-  const poster = $('#poster'); if (poster) paintPoster(poster);
-  const box = $('#peek'), seen = ui.peek && (ui.peek.peak || state.tracks.has(ui.peek.track) || planNow(ui.peek.plan)); box.hidden = !seen || tab !== 'map' || detail; box.innerHTML = box.hidden ? '' : peekView(ui.peek);
-  const cover = $('.cover'); // 手機最上面狀態列的顏色跟著頁面走
+    view.scrollTop = top; motion.follow(view, was);
+  } else {
+    scrolls.set(old, top); const seg = how === 'seg' ? motion.look(view) : null, lost = view.contains(document.activeElement), map = k => isPhone() && !!k?.startsWith('map');
+    motion.turn(seg || quiet ? '' : how, () => { place(); view.innerHTML = html; view.dataset.key = key; view.scrollTop = how === 'out' || how === 'tab' ? scrolls.get(key) ?? 0 : 0; }, { before: map(old), after: map(key) });
+    if (lost && !map(key)) view.focus({ preventScroll: true }); // 剛才按的按鈕不見了，用鍵盤或報讀軟體的人才接得下去
+    if (seg) motion.arrive($('.sheet'), motion.slideSegs(view, seg));
+  }
+  motion.pill($('#tabs'));
+  const at = s => view.querySelector(s), cover = at('.cover'); at('.me')?.classList.toggle('busy', ui.busy);
+  if (!kept) {
+    const wide = at('.ruler .scroll'), pills = at('.pills:not(.two)'), on = pills?.querySelector('[aria-pressed=true]'); if (wide) wide.scrollLeft = 1e6; // 路線很多時從最高的那一頭看起
+    if (on) pills.scrollLeft = on.offsetLeft - (pills.clientWidth - on.offsetWidth) / 2;
+    motion.depth(view); if (cover?.matches('.wipe')) motion.fog(cover);
+    if (peak && ui.fresh?.id === peak.id) motion.scramble(at('.alt'), ui.fresh.at + 400);
+  }
+  const poster = at('#poster'); if (poster) paintPoster(poster);
+  const box = $('#peek'), seen = ui.peek && (ui.peek.peak || state.tracks.has(ui.peek.track) || planNow(ui.peek.plan)), hid = box.hidden; box.hidden = !seen || tab !== 'map' || detail; box.innerHTML = box.hidden ? '' : peekView(ui.peek); if (hid && !box.hidden) motion.rise(box);
+  // 手機最上面狀態列的顏色跟著頁面走
   $('meta[name=theme-color]').content = tab === 'map' && !cover ? '#c9d6d0' : cover ? cover.matches('.pic,.plain') ? '#1f3326' : cover.querySelector('.scene.on') ? '#f7eedb' : '#e4e9e2' : tab === 'home' ? '#fbf8f2' : '#263d2e';
+  if (tab === 'home' && !detail && !state.empty) { const n = ui.sum.done.size; if (shown !== null && n > shown) motion.count(at('#tops'), shown, n); shown = n; }
+  settle();
 }
+let shown = null; // 首頁上次顯示登了幾座，回來時從那個數字數上去
+view.addEventListener('scroll', () => motion.slip(view), { passive: true });
+document.addEventListener('click', motion.ripple, true);
+document.addEventListener('touchstart', () => {}, { passive: true }); // iPhone 要有這一行，手指按著的時候按鈕才會縮
+new ResizeObserver(() => motion.pill($('#tabs'))).observe($('#tabs'));
 /** 重畫時留住正在填的那一格：它和它外面的框不換，其他地方換成新的。整個換掉的話，日期選單和手機鍵盤會自己關起來 */
 function graft(old, fresh, field) {
   const a = [...old.childNodes], b = [...fresh.childNodes], i = a.findIndex(n => n.contains(field)), j = b.findIndex(n => n.id === field.id || n.querySelector?.('#' + CSS.escape(field.id)));
@@ -66,16 +94,18 @@ for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { down
 function draw() {
   if (drawing) return; const now = performance.now(), busy = down ? now - down < 900 : now - up < 60;
   if (busy) { drawing = true; setTimeout(() => { drawing = false; draw(); }, 70); return; }
-  render(); refreshMap();
+  render('soft'); refreshMap();
 }
 const routeOf = p => { const c = p && course(p); return c?.map ? { pts: c.pts.filter(q => q[0] <= c.one + 1).map(q => [q[2], q[3]]), stops: p.stops.map(s => c.at(s.d)) } : null; };
-const refreshMap = () => map.update({ kind: $('#app').dataset.tab === 'peaks' ? ui.kind : 'all', done: ui.sum.done, tracks: [...state.tracks.values()], activeTrack: ui.track ?? ui.peek?.track, focus: ui.peak ?? ui.peek?.peak ?? planNow(ui.plan)?.peak, plan: routeOf(planNow(ui.plan ?? ui.peek?.plan)) });
+const refreshMap = () => map.update({ live: known, show: !isPhone() || $('#app').matches('[data-tab=map]:not(.detail)'), wait: ui.fresh && Date.now() - ui.fresh.at < 1200 ? 500 : 0, kind: $('#app').dataset.tab === 'peaks' ? ui.kind : 'all', done: ui.sum.done, tracks: [...state.tracks.values()], activeTrack: ui.track ?? ui.peek?.track, focus: ui.peak ?? ui.peek?.peak ?? planNow(ui.plan)?.peak, plan: routeOf(planNow(ui.plan ?? ui.peek?.plan)) });
 function paintPoster(canvas) {
   const s = yearSummary(ui.year, state.checkins, state.tracks);
   // 每次登頂先放一張，不夠四張再用其他的補
   const sets = s.list.sort((a, b) => a.date < b.date ? -1 : 1).map(c => photosOf(c.id)), pics = [...sets.flatMap(l => l.slice(0, 1)), ...sets.flatMap(l => l.slice(1))];
   drawPoster(canvas, s, pics.map(photoSrc)).catch(console.error);
 }
+
+let known = false; ready.then(() => { setTimeout(() => { known = true; }, 500); }); // 剛打開時讀進來的不算新走過的
 
 /* ---------- 換頁 ---------- */
 let trail = []; // 從哪一頁點進來的，返回時照原路退回去
@@ -85,7 +115,7 @@ function openDetail(next) {
   const to = { peak: null, track: null, plan: null, ...next }, now = here();
   if (now.peak || now.track || now.plan) { if (now.plan !== 'new' && Object.keys(to).some(k => now[k] !== to[k])) trail.push(now); } else trail = [];
   if (now.peak !== to.peak) clearShots();
-  Object.assign(ui, to, { confirm: null, setup: false }); render(); refreshMap();
+  Object.assign(ui, to, { confirm: null, setup: false }); render('in'); refreshMap();
 }
 function openPeak(id) { openDetail({ peak: id }); const p = byId.get(id); if (!isPhone()) map.flyTo(p.lat, p.lng); }
 function openTrack(id) { openDetail({ track: id }); if (!isPhone()) map.fitTrack(state.tracks.get(id)); }
@@ -95,8 +125,36 @@ function go(tab, sub) {
   ui.tab = tab; ui.peak = ui.track = ui.plan = ui.confirm = null; trail = []; clearShots();
   if (sub === 'year') ui.year = +today().slice(0, 4);
   if (sub) { ui[tab] = sub; if (tab === 'prep') remember.set('prep', sub); }
-  render(); refreshMap();
+  render(sub ? 'jump' : 'tab'); refreshMap();
 }
+
+/* ---------- 手機的返回鍵、瀏覽器的上一頁：一次退一層，不會一下子離開網站 ---------- */
+/* 每往下一層，就在瀏覽器的歷史多放一格；自己按網站上的返回，就把那一格收掉。claude.ai 裡的返回歸 Claude 管，不碰 */
+const pop = d => { d.showModal(); settle(); };
+const level = () => { const app = $('#app'), on = app.classList.contains('detail'); return (app.dataset.tab !== 'home') + (on ? 1 + trail.length : 0) + (!on && !$('#peek').hidden) + !$('#replay').hidden + document.querySelectorAll('dialog[open]').length; };
+let have = history.state?.n | 0, moving = 0, tick = 0, quiet = false, edge = 0, steady = false; // steady：重新整理之後，回到原來的地方了沒
+function settle() { // 等這一輪都弄完再對一次，關掉對話框又馬上換頁時，才不會先收再放
+  clearTimeout(tick); if (!hosted && steady) tick = setTimeout(() => {
+    const want = level(); if (want === have || Date.now() - moving < 800) return;
+    try { if (want > have) while (have < want) history.pushState({ n: ++have }, ''); else { moving = Date.now(); history.go(want - have); } } catch { /* 瀏覽器不給，就維持原樣 */ }
+  });
+}
+function stepBack() {
+  const d = [...document.querySelectorAll('dialog[open]')].pop();
+  if (!$('#replay').hidden) closeReplay(); else if (d) d.close(); else if ($('#app').classList.contains('detail')) acts.back(); else if (!$('#peek').hidden) acts.unpeek(); else if (ui.tab !== 'home') { ui.tab = 'home'; render('tab'); refreshMap(); }
+}
+if (!hosted) {
+  addEventListener('touchstart', e => { const x = e.touches[0].clientX; edge = x < 30 || x > innerWidth - 30 ? Date.now() : 0; }, { capture: true, passive: true });
+  addEventListener('popstate', e => {
+    const n = e.state?.n | 0, k = have - n; have = n;
+    if (moving) moving = 0; else { quiet = e.hasUAVisualTransition || Date.now() - edge < 1500; for (let i = 0; i < k; i++) stepBack(); quiet = false; } // 從螢幕邊邊滑回來的，手機自己已經有動畫了
+    settle();
+  });
+}
+document.querySelectorAll('dialog').forEach(d => {
+  d.addEventListener('close', settle);
+  d.addEventListener('click', e => { if (e.target !== d || !['me', 'book'].includes(d.id) || draft !== undefined || ($('#me-name') && $('#me-name').value !== $('#me-name').defaultValue)) return; const r = d.getBoundingClientRect(); if (e.clientX && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) d.close(); }); // 點旁邊暗暗的地方就關掉。會填很多東西的不這樣，免得不小心關掉
+});
 
 /* ---------- 改裝備清單和計畫 ---------- */
 const busy = {}; let writes = Promise.resolve();
@@ -129,13 +187,13 @@ const safeName = s => s.replace(/[\\/:*?"<>|\n]/g, '_').slice(0, 60) || 'track';
 const position = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok(p.coords), no, { enableHighAccuracy: true, timeout: 20000 }));
 
 const acts = {
-  back() { const p = trail.pop(); clearShots(); Object.assign(ui, { peak: null, track: null, plan: null, confirm: null, setup: false, proof: false }, p); render(true); refreshMap(); },
-  showmap() { const at = ui.peek = here(); ui.peak = ui.track = ui.plan = null; trail = []; clearShots(); ui.tab = 'map'; render(); refreshMap(); if (at.peak) { const p = byId.get(at.peak); map.flyTo(p.lat, p.lng, 110); } else if (at.track) map.fitTrack(state.tracks.get(at.track), 110); else map.fitPlan(routeOf(planNow(at.plan)), 110); },
+  back() { const p = trail.pop(); clearShots(); Object.assign(ui, { peak: null, track: null, plan: null, confirm: null, setup: false, proof: false }, p); render('out'); refreshMap(); },
+  showmap() { const at = ui.peek = here(); ui.peak = ui.track = ui.plan = null; trail = []; clearShots(); ui.tab = 'map'; render('out'); refreshMap(); if (at.peak) { const p = byId.get(at.peak); map.flyTo(p.lat, p.lng, 110); } else if (at.track) map.fitTrack(state.tracks.get(at.track), 110); else map.fitPlan(routeOf(planNow(at.plan)), 110); },
   unpeek() { ui.peek = null; render(); refreshMap(); },
   kind(b) { ui.kind = b.dataset.v; remember.set('kind', ui.kind); render(); refreshMap(); },
-  log(b) { ui.log = b.dataset.v; ui.day = null; render(); },
-  year(b) { ui.year += +b.dataset.v; ui.day = null; const m = [...byDay(state.checkins, state.tracks).keys()].filter(d => +d.slice(0, 4) === ui.year).pop(); if (m) ui.month = +m.slice(5, 7); render(); },
-  month(b) { ui.month = +b.dataset.v; ui.day = null; render(); },
+  log(b) { ui.log = b.dataset.v; ui.day = null; render('seg'); },
+  year(b) { ui.year += +b.dataset.v; ui.day = null; const m = [...byDay(state.checkins, state.tracks).keys()].filter(d => +d.slice(0, 4) === ui.year).pop(); if (m) ui.month = +m.slice(5, 7); render(); motion.arrive($('.sheet'), +b.dataset.v); },
+  month(b) { const way = Math.sign(+b.dataset.v - ui.month); ui.month = +b.dataset.v; ui.day = null; render(); motion.arrive($('.sheet'), way); },
   rule(b) { pickRule(b); },
   day(b) { ui.day = ui.day === b.dataset.v ? null : b.dataset.v; render(); },
   poster() {
@@ -146,14 +204,14 @@ const acts = {
       download(name, blob, 'image/png');
     }, 'image/png');
   },
-  prep(b) { ui.prep = b.dataset.v; remember.set('prep', ui.prep); render(); },
+  prep(b) { ui.prep = b.dataset.v; remember.set('prep', ui.prep); render('seg'); },
   night(b) { setGear(g => { g.night = b.dataset.v === '1'; }); },
   uncheck() { setGear(g => g.items.forEach(i => { i.on = false; })); },
   ungear(b) { setGear(g => { g.items = g.items.filter(i => i.id !== b.dataset.id); }); },
   edit() { ui.edit = !ui.edit; render(); },
   addphoto(b) { ui.photoFor = b.dataset.id; $('#photofile').click(); },
   dropshot(b) { URL.revokeObjectURL(ui.shots.splice(+b.dataset.i, 1)[0].url); $('#shots').innerHTML = shotRow(); },
-  photo(b) { showPhoto(b.dataset.id); },
+  photo(b) { showPhoto(b.dataset.id, b); },
   closePhoto() { $('#photo').close(); },
   async delphoto(b) {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '再按一次確定刪除'; return; }
@@ -193,7 +251,7 @@ const acts = {
   async guardpos() { toast('正在找你的位置…', 20000); try { const c = await position(); ui.pos = [+c.latitude.toFixed(5), +c.longitude.toFixed(5), Date.now()]; render(); toast('已加入目前位置'); } catch { toast('找不到你的位置。請確認已允許這個網站使用定位。'); } },
   cancelReview() { $('#review').close(); },
   newplan() { ui.aim = null; openDetail({ plan: 'new' }); },
-  planpeak(b) { ui.aim = b.dataset.id; openDetail({ plan: 'new' }); $('#bypeak').scrollIntoView({ block: 'center' }); },
+  planpeak(b) { ui.aim = b.dataset.id; openDetail({ plan: 'new' }); view.scrollTop = $('#bypeak').offsetTop + $('.sheet').offsetTop - 90; },
   planpick() { $('#planfile').click(); },
   walkpick() { $('#walkfile').click(); },
   walkget() { download('步程表.txt', state.lists.get('walk').text, 'text/plain'); },
@@ -201,7 +259,7 @@ const acts = {
   planfree() { const g = remember.get('guard', {}), day = /^20\d\d-/.test(g.go ?? '') && g.go > today() ? g.go : ''; startPlan({ title: g.title || '新的行程', ...(day ? { date: day.slice(0, 10), starts: [day.slice(11, 16)], back: g.back || '' } : {}), text: g.plan ?? '' }); },
   part(b) { ui.part = b.dataset.v; render(); view.scrollTop = Math.min(view.scrollTop, $('.sheet').offsetTop); },
   setup() { ui.setup = !ui.setup; render(); },
-  stop(b) { const d = $('#stop'); d.innerHTML = stopForm(planNow(ui.plan), b.dataset.v === undefined ? null : +b.dataset.v); d.showModal(); },
+  stop(b) { $('#stop').innerHTML = stopForm(planNow(ui.plan), b.dataset.v === undefined ? null : +b.dataset.v); pop($('#stop')); },
   closestop() { $('#stop').close(); },
   dropstop() { const i = +$('#stopform').dataset.i; $('#stop').close(); setPlan(p => { const [s] = p.stops.splice(i, 1); if (s?.night) resetStarts(p, s.d); }); },
   need(b) { const k = b.dataset.v, on = b.getAttribute('aria-pressed') !== 'true'; setPlan(p => { p.need = { ...p.need, [k]: on }; }); },
@@ -225,6 +283,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.track) openTrack(b.dataset.track);
   else if (b.dataset.plan) openPlan(b.dataset.plan);
   else if (b.dataset.go) go(...b.dataset.go.split(':'));
+  else if (b.dataset.tab === $('#app').dataset.tab && !$('#app').classList.contains('detail')) view.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); // 再按一次現在這一頁，就回到最上面
   else go(b.dataset.tab);
 });
 view.addEventListener('input', e => {
@@ -234,12 +293,18 @@ view.addEventListener('input', e => {
 });
 
 /* ---------- 照片 ---------- */
-function showPhoto(id) {
+function showPhoto(id, from) {
   const p = state.photos.get(id), c = p && state.checkins.get(p.checkinId); if (!c) return;
-  const all = photosOf(c.id), i = all.indexOf(p), to = (k, i, t) => k ? `<button class="round" data-act="photo" data-id="${esc(k.id)}" aria-label="${t}">${icon(i)}</button>` : '', dlg = $('#photo');
+  const all = photosOf(c.id), i = all.indexOf(p), dlg = $('#photo'), was = dlg.open ? all.findIndex(x => x.id === dlg.dataset.id) : -1, to = (k, i, t) => k ? `<button class="round" data-act="photo" data-id="${esc(k.id)}" aria-label="${t}">${icon(i)}</button>` : ''; dlg.dataset.id = id;
   dlg.innerHTML = `<button class="round" data-act="closePhoto" aria-label="關閉">${icon('x')}</button><img src="${esc(photoSrc(p))}" alt="${esc(byId.get(c.peakId).name)}的照片">
     <div class="row"><p><b>${byId.get(c.peakId).name}</b>${esc(slash(c.date))}</p>${to(all[i - 1], 'chevron-left', '上一張')}${to(all[i + 1], 'chevron-right', '下一張')}<button class="del" data-act="delphoto" data-id="${esc(id)}">刪除</button></div>`;
-  if (!dlg.open) dlg.showModal();
+  const box = !dlg.open && from?.getBoundingClientRect(); if (!dlg.open) pop(dlg);
+  motion.grow(dlg.querySelector('img'), box, was < 0 ? 0 : Math.sign(i - was));
+}
+{ // 手指左右滑，換上一張、下一張
+  let x = null; const dlg = $('#photo');
+  dlg.addEventListener('pointerdown', e => { x = e.target.matches('img') ? e.clientX : null; });
+  dlg.addEventListener('pointerup', e => { const d = x === null ? 0 : e.clientX - x; x = null; if (Math.abs(d) > 45) dlg.querySelector(`[aria-label=${d > 0 ? '上一張' : '下一張'}]`)?.click(); });
 }
 const addPhoto = (checkinId, { blob, w, h }) => save('photos', { id: newId(), checkinId, w, h, blob, created: Date.now() });
 $('#photofile').addEventListener('change', async e => {
@@ -259,9 +324,12 @@ document.addEventListener('submit', async e => {
   if (f.id === 'checkin') {
     const p = byId.get(ui.peak), date = $('#c-date').value, note = $('#c-note').value.trim();
     if ([...state.checkins.values()].some(c => c.peakId === p.id && c.date === date)) return toast(ui.shots.length ? '這一天已經打過卡了，照片請加在下面的紀錄裡。' : '這一天已經打過卡了');
-    btn.disabled = true; ui.fresh = { id: p.id, at: Date.now() }; // 雲散開、太陽升起的動畫從這一刻開始算
-    try { $('#c-note').value = ''; const id = newId(); await save('checkins', { id, peakId: p.id, date, note, created: Date.now() }); const mine = ui.shots; ui.shots = []; for (const s of mine) { await addPhoto(id, s); URL.revokeObjectURL(s.url); } render(); view.scrollTop = 0; if (!celebrate()) toast(`${p.name}，登頂！`); }
-    catch (err) { $('#c-note').value = note; guardErr(err); } finally { btn.disabled = false; }
+    btn.disabled = true;
+    try {
+      $('#c-note').value = ''; const id = newId(), mine = ui.shots; ui.fresh = { id: p.id, at: Date.now() }; // 雲散開、太陽升起的動畫從這一刻開始算
+      await save('checkins', { id, peakId: p.id, date, note, created: Date.now() }); ui.shots = []; for (const s of mine) { await addPhoto(id, s); URL.revokeObjectURL(s.url); }
+      render(); view.scrollTop = 0; await settled(); if (!celebrate()) toast(`${p.name}，登頂！`);
+    } catch (err) { $('#c-note').value = note; guardErr(err); } finally { btn.disabled = false; }
   }
   if (f.id === 'rename') try { const id = ui.track, name = $('#t-name').value.trim() || '未命名'; await ready; const t = state.tracks.get(id); if (!t) throw new Error('這條軌跡已經刪掉了'); await save('tracks', { ...t, name }); toast('已改名'); } catch (err) { guardErr(err); }
   if (f.classList.contains('addgear')) { const box = f.querySelector('input'), name = box.value.trim(); box.value = ''; if (name) { const item = { id: newId(), g: +f.dataset.g, name, on: false }; setGear(g => g.items.push({ ...item })); } }
@@ -276,11 +344,17 @@ document.addEventListener('submit', async e => {
   }
 });
 
+/** 等太陽升起來、高度圖走完再說話，才不會兩邊搶著看。碰一下畫面就跳過 */
+const settled = () => new Promise(ok => {
+  const done = () => { clearTimeout(t); removeEventListener('pointerdown', jump, true); ok(); }, jump = () => { ui.fresh.at = 0; motion.skip(view); done(); }, t = setTimeout(done, calm() ? 0 : Math.max(0, ui.fresh.at + 1150 - Date.now()));
+  addEventListener('pointerdown', jump, true);
+});
+
 /* ---------- 名字、頭貼、登入 ---------- */
 let draft, left = 0; // 選好還沒存的頭貼；沒登入時留在這台裝置上、還沒放進帳號的筆數
 function paintMe() { const typed = $('#me-name')?.value; $('#me').innerHTML = meSheet({ draft, left }); if (typed !== undefined) $('#me-name').value = typed; }
 function openMe() {
-  const dlg = $('#me'); draft = undefined; dlg.innerHTML = ''; paintMe(); if (!dlg.open) dlg.showModal();
+  const dlg = $('#me'); draft = undefined; dlg.innerHTML = ''; paintMe(); if (!dlg.open) pop(dlg);
   if (canLogin() && (!account || ui.expired)) cloud.open().catch(() => {}); // 先載好，按下按鈕才能馬上跳出 Google 的視窗
   if (account) strays().then(l => { left = l.length; if (left && dlg.open && draft === undefined) paintMe(); }).catch(() => {});
 }
@@ -288,12 +362,11 @@ $('#facefile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try { draft = await portrait(f); paintMe(); } catch (err) { guardErr(err); }
 });
-const BACK = 'baiyue.back';
+const BACK = 'baiyue.back'; let ours = false; // ours：是網站自己要重新載入的，不是使用者按重新整理
+/** 記住現在看到哪裡，重新載入之後才回得來 */
+const mark = more => { try { sessionStorage.setItem(BACK, JSON.stringify({ ...snap(), ours, ...more })); } catch { /* 無痕模式 */ } };
 /** 重新載入網頁，再回到同一個地方。more：hello 是剛登入，say 是要說的話 */
-async function reload(more) {
-  park(); await writes; try { sessionStorage.setItem(BACK, JSON.stringify({ ...snap(), ...more })); } catch { /* 無痕模式 */ }
-  location.reload();
-}
+async function reload(more) { park(); await writes; ours = true; mark(more); location.reload(); }
 async function login(b) {
   const say = t => { const e = $('#me-err'); if (e) e.textContent = t; }; say(''); b.disabled = true;
   try {
@@ -471,7 +544,7 @@ async function sendGuard(type) {
 let book = null;
 async function openBook() {
   const p = planNow(ui.plan), dlg = $('#book'), shell = (body, foot = '') => { dlg.innerHTML = `<header><h2>計畫書</h2><button class="round" data-act="closebook" aria-label="關閉">${icon('x')}</button></header>${body}${foot}`; };
-  shell('<p role="status">正在排版…</p>'); dlg.showModal();
+  shell('<div class="pages"><div class="bone a4"></div></div><p role="status">正在排版…</p>'); pop(dlg);
   try {
     const { makeBook } = await import('./planbook.js'), made = await makeBook(p, { gear: gearNow().items, climbs: climbs(p) }); if (!dlg.open) return;
     book = { ...made, name: safeName(`${p.title} 登山計畫書`) + '.pdf', urls: made.pages.map(b => URL.createObjectURL(b)) };
@@ -480,7 +553,7 @@ async function openBook() {
       `<div class="row">${share ? `<button class="solid" data-act="bookshare">${icon('share-2')}分享 PDF</button>` : ''}<button class="${share ? '' : 'solid'}" data-act="bookfile">${icon('download')}下載 PDF</button></div>`);
   } catch (e) { console.error(e); shell('<p class="error" role="alert">計畫書做不出來。請檢查網路，關掉再試一次。</p>'); }
 }
-$('#book').addEventListener('close', () => { book?.urls.forEach(u => URL.revokeObjectURL(u)); book = null; $('#book').innerHTML = ''; });
+$('#book').addEventListener('close', () => { const old = book; book = null; setTimeout(() => { old?.urls.forEach(u => URL.revokeObjectURL(u)); if (!$('#book').open) $('#book').innerHTML = ''; }, 300); }); // 等它收完再清掉
 /** 從打卡紀錄整理出登山經驗，放在計畫書最後 */
 function climbs(p) {
   const s = ui.sum, all = [...state.checkins.values()].filter(c => byId.has(c.peakId)).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created), top = [...s.done].map(i => byId.get(i)).sort((a, b) => b.ele - a.ele)[0];
@@ -492,7 +565,7 @@ function climbs(p) {
 let pending = [];
 async function readFiles(files) {
   const list = [...files]; if (!list.length) return;
-  const dlg = $('#review'); dlg.innerHTML = '<p>正在讀取…</p>'; if (!dlg.open) dlg.showModal();
+  const dlg = $('#review'); dlg.innerHTML = '<p role="status">正在讀取，找你登了哪些山…</p>'; if (!dlg.open) pop(dlg);
   pending = []; const errors = [];
   await ready; // 要先知道哪些上傳過、哪幾天打過卡
   for (const f of list) try {
@@ -510,7 +583,7 @@ async function readFiles(files) {
       <label for="r-name-${i}">名稱</label><input id="r-name-${i}" value="${esc(p.name)}" maxlength="80">
       <p class="hint">${km(p.stats.dist)} 公里，爬升 ${fmt(p.stats.up)} 公尺${p.stats.max !== null ? `，最高 ${fmt(p.stats.max)} 公尺` : ''}</p>
       ${p.date ? '' : `<label for="r-date-${i}">這個檔案沒有日期，是哪一天走的？</label><input type="date" id="r-date-${i}" max="${today()}" value="${today()}">`}
-      ${p.tops.length ? `<p class="q">登頂打卡</p>${p.tops.map((t, j) => `<label class="check"><input type="checkbox" id="r-top-${i}-${j}" ${t.d <= SURE ? 'checked' : ''}><span><b>${t.peak.name}</b><small>${t.d <= SURE ? '有到山頂' : `離山頂 ${fmt(t.d)} 公尺，有上去再勾`}${t.at ? `，${when(t.at)}` : ''}</small></span></label>`).join('')}` : '<p class="hint">這條路線沒有經過百岳或小百岳山頂。</p>'}
+      ${p.tops.length ? `<p class="q">登頂打卡</p>${p.tops.map((t, j) => `<label class="check found" style="--i:${Math.min(j, 8)}"><input type="checkbox" id="r-top-${i}-${j}" ${t.d <= SURE ? 'checked' : ''}><span><b>${t.peak.name}</b><small>${t.d <= SURE ? '有到山頂' : `離山頂 ${fmt(t.d)} 公尺，有上去再勾`}${t.at ? `，${when(t.at)}` : ''}</small></span></label>`).join('')}` : '<p class="hint">這條路線沒有經過百岳或小百岳山頂。</p>'}
     </fieldset>`).join('')}
     <div class="row"><button type="button" data-act="cancelReview">${pending.length ? '取消' : '關閉'}</button>${pending.length ? '<button class="solid">存檔並打卡</button>' : ''}</div></form>`;
 }
@@ -533,7 +606,7 @@ async function saveReview(btn) {
       }
     }
     $('#review').close(); pending = [];
-    if (lastId) { openTrack(lastId); if (!celebrate()) toast(`存好 ${n} 條軌跡，登頂 ${tops} 座`); } else toast('沒有新增軌跡');
+    if (lastId) { ui.fresh = { id: lastId, at: Date.now() }; openTrack(lastId); await settled(); if (!celebrate()) toast(`存好 ${n} 條軌跡，登頂 ${tops} 座`); } else toast('沒有新增軌跡');
   } catch (e) { btn.disabled = false; guardErr(e); }
 }
 $('#gpxfile').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; readFiles(f); });
@@ -551,7 +624,7 @@ addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); dragN
 /* ---------- 3D 回顧 ---------- */
 let replay = null, replayBack = null;
 async function openReplay(t) {
-  const box = $('#replay'); box.hidden = false; replayBack = document.activeElement; $('#app').inert = true;
+  const box = $('#replay'); box.hidden = false; replayBack = document.activeElement; $('#app').inert = true; settle();
   $('#replay-top h2').textContent = t.name; $('#r-ele').textContent = '正在搭建地形…'; $('#r-dist').textContent = $('#r-time').textContent = ''; $('[data-act=rate]').textContent = '1 倍速';
   $('[data-act=closeReplay]').focus();
   try {
@@ -566,7 +639,7 @@ async function openReplay(t) {
     if (box.hidden) r.dispose(); else replay = r;
   } catch (e) { console.error(e); $('#r-ele').textContent = '這台裝置無法顯示 3D 畫面，或地形下載失敗。請檢查網路後再試一次。'; }
 }
-function closeReplay() { replay?.dispose(); replay = null; $('#stage').innerHTML = ''; $('#replay').hidden = true; $('#app').inert = false; replayBack?.focus?.(); }
+function closeReplay() { replay?.dispose(); replay = null; $('#stage').innerHTML = ''; $('#replay').hidden = true; $('#app').inert = false; replayBack?.focus?.(); settle(); }
 $('#r-seek').addEventListener('input', e => replay?.seek(e.target.value / 1000));
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#replay').hidden) closeReplay(); else if (!document.querySelector('dialog[open]') && (ui.peak || ui.track || ui.plan)) acts.back(); } });
 
@@ -601,20 +674,21 @@ render(); refreshMap();
 const hot = window.claude?.hot, KEEP = ['tab', 'peak', 'track', 'plan', 'part', 'setup', 'kind', 'show', 'sort', 'q', 'log', 'year', 'month', 'day', 'prep'];
 let again = 0; // 沒有人操作卻一直重新載入時，就不再還原，免得卡住
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { again = 0; }, true);
-const snap = () => ({ n: again + 1, at: Object.fromEntries(KEEP.map(k => [k, ui[k]])), top: view.scrollTop,
+const snap = () => ({ n: again + 1, at: Object.fromEntries(KEEP.map(k => [k, ui[k]])), top: view.scrollTop, trail,
   text: [...view.querySelectorAll('input[id]:not([type=checkbox]),textarea[id],select[id]')].map(e => [e.id, e.value]) });
 function restore(d) {
   again = d?.n | 0; if (!d?.at || again > 8) return;
   for (const k of KEEP) if (k in d.at) ui[k] = d.at[k];
-  render(); refreshMap();
+  trail = ui.peak || ui.track || ui.plan ? d.trail ?? [] : []; render(); refreshMap();
   for (const [id, v] of d.text ?? []) { const e = document.getElementById(id); if (e && view.contains(e)) e.value = v; }
   view.scrollTop = d.top ?? 0;
 }
 hot?.snapshot?.(snap); hot?.ready?.(restore);
-try { // 自己重新載入的（換新版、登入、登出）：回到原來的地方
-  const d = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK);
-  if (d) ready.then(() => { restore(d); if (d.hello) welcome(); if (d.say) toast(d.say, 5000); });
-} catch { /* 無痕模式 */ }
+/* 重新整理、換新版、登入、登出：回到原來的地方。重新打網址進來的，就從首頁開始 */
+let was = null; try { was = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); } catch { /* 無痕模式 */ }
+if (was && !was.ours && !['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type)) was = null;
+ready.then(() => { if (was) restore(was); steady = true; settle(); if (was?.hello) welcome(); if (was?.say) toast(was.say, 5000); });
+if (!hosted) addEventListener('pagehide', () => { if (!ours) mark(); });
 matchMedia('(max-width: 820px)').addEventListener('change', () => { render(); map.map.invalidateSize(); });
 /* ---------- 換新版：sw.js 在背後把新版整份下載好才通知。剛打開、還沒碰畫面就直接換；已經在用就先問 ---------- */
 if (!hosted && 'serviceWorker' in navigator && location.protocol === 'https:') {
@@ -623,8 +697,7 @@ if (!hosted && 'serviceWorker' in navigator && location.protocol === 'https:') {
   let had = !!sw.controller; // 第一次來的時候，背景程式裝好也會通知，那次不用重新載入
   sw.addEventListener('controllerchange', () => {
     if (!had) { had = true; return; }
-    try { sessionStorage.setItem(BACK, JSON.stringify(snap())); } catch { /* 無痕模式 */ }
-    location.reload();
+    ours = true; mark(); location.reload();
   });
   sw.register('sw.js').then(reg => {
     const offer = () => { if (!reg.waiting || !sw.controller) return; newer = reg.waiting; if (idle) acts.renew(); else draw(); };

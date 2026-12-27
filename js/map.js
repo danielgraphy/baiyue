@@ -3,15 +3,16 @@ import { BOXES } from './geo.js';
 import { PEAKS } from './peaks.js';
 import { decode } from './gpx.js';
 import { hosted } from './store.js';
+import { calm } from './ui.js';
 const L = window.L;
 const asset = f => new URL(`../assets/${f}`, import.meta.url).href;
 const boundsOf = b => L.latLngBounds([b.s, b.w], [b.n, b.e]);
 
 // 雲海圖層：先畫雲，再沿著走過的地方把雲擦掉
 const Clouds = L.Layer.extend({
-  initialize() { this.holes = { lines: [], spots: [] }; this.imgs = []; },
+  initialize() { this.holes = { lines: [], spots: [] }; this.imgs = []; this.was = null; },
   onAdd(map) {
-    this.c = L.DomUtil.create('canvas', 'clouds leaflet-zoom-animated', map.getPane('clouds'));
+    this.c = L.DomUtil.create('canvas', 'clouds leaflet-zoom-animated', map.getPane('clouds')); this.o = L.DomUtil.create('canvas', 'clouds leaflet-zoom-animated', map.getPane('clouds')); this.o.hidden = true;
     map.on('move resize viewreset zoomend', this.draw, this);
     map.on('zoomanim', this.anim, this);
     if (!this.imgs.length) for (const [k, b] of Object.entries(BOXES)) {
@@ -21,16 +22,24 @@ const Clouds = L.Layer.extend({
     this.draw();
   },
   onRemove(map) {
-    this.c.remove(); this.c = null;
+    this.c.remove(); this.o.remove(); this.c = this.o = this.was = null;
     map.off('move resize viewreset zoomend', this.draw, this); map.off('zoomanim', this.anim, this);
   },
   anim(e) {
     const s = this._map.getZoomScale(e.zoom), o = this._map._latLngBoundsToNewLayerBounds(this.box, e.zoom, e.center).min;
-    L.DomUtil.setTransform(this.c, o, s);
+    for (const c of [this.c, this.o]) L.DomUtil.setTransform(c, o, s);
+  },
+  /** 又走過新的地方：上面疊一層舊的雲，慢慢淡掉，看起來就是雲散開了 */
+  part(was, delay) {
+    if (!this.c || !this.o.animate) return; this.was = was; this.o.hidden = false; const a = this.fading = this.o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, delay, easing: 'ease-in-out', fill: 'both' });
+    a.finished.then(() => { if (this.fading !== a || !this.o) return; this.was = null; this.o.hidden = true; a.cancel(); }, () => {});
   },
   draw() {
-    const m = this._map; if (!m || !this.c || m._animatingZoom) return;
-    const z = m.getSize(), near = m.getZoom() > 11, r = near ? .5 : Math.min(2, devicePixelRatio || 1), c = this.c, g = c.getContext('2d');
+    if (!this._map || !this.c || this._map._animatingZoom) return;
+    this.paint(this.c, this.holes); if (this.was) this.paint(this.o, this.was);
+  },
+  paint(c, holes) {
+    const m = this._map, z = m.getSize(), near = m.getZoom() > 11, r = near ? .5 : Math.min(2, devicePixelRatio || 1), g = c.getContext('2d');
     if (c.width !== Math.round(z.x * r) || c.height !== Math.round(z.y * r)) {
       c.width = Math.round(z.x * r); c.height = Math.round(z.y * r); c.style.width = z.x + 'px'; c.style.height = z.y + 'px';
     }
@@ -50,12 +59,12 @@ const Clouds = L.Layer.extend({
     for (let i = 1, left = 1; i <= n; i++) {
       const x = 1 - i / n, rest = x * x * (3 - 2 * x), a = i === n ? 1 : 1 - rest / left; left = rest;
       g.lineWidth = w * (2 - i / n) * 2; g.strokeStyle = `rgba(0,0,0,${a.toFixed(4)})`; g.beginPath();
-      for (const { pts, box } of this.holes.lines) if (view.intersects(box))
+      for (const { pts, box } of holes.lines) if (view.intersects(box))
         pts.forEach((p, i) => { const q = m.latLngToContainerPoint(p); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); });
       g.stroke();
     }
     const rad = Math.max(13, 3.2 * kmPx);
-    for (const p of this.holes.spots) {
+    for (const p of holes.spots) {
       const q = m.latLngToContainerPoint(p);
       if (q.x < -rad || q.y < -rad || q.x > z.x + rad || q.y > z.y + rad) continue;
       const s = g.createRadialGradient(q.x, q.y, rad * .45, q.x, q.y, rad);
@@ -84,6 +93,7 @@ export function createMap(el, { onPeak, onTrack }) {
   const named = new Set();
   const label = (m, name, permanent) => m.unbindTooltip().bindTooltip(name, { direction: 'top', offset: [0, -6], className: 'peak-tip', permanent });
   let kind = 'all', done = new Set(), focus = null, you = null;
+  let open = new Set(); // 地圖上已經撥開雲的山和軌跡
 
   for (const p of PEAKS) {
     const m = L.circleMarker([p.lat, p.lng], { renderer: canvas });
@@ -113,6 +123,8 @@ export function createMap(el, { onPeak, onTrack }) {
     }
   }
   map.on('zoomend', drawPeaks);
+  // 一次放大很多級的時候，圓點會先被撐得很大再縮回來。先淡掉，到了再出現
+  map.on('zoomanim', e => { el.classList.toggle('far', Math.abs(e.zoom - map.getZoom()) > 1.2); }); map.on('zoomend', () => el.classList.remove('far'));
 
   // 還沒走的計畫路線：松綠虛線。暖色留給走過的地方
   function drawPlan(p) {
@@ -122,15 +134,15 @@ export function createMap(el, { onPeak, onTrack }) {
     for (const q of p.stops) L.circleMarker(q, { renderer: canvas, radius: 5, color: '#263d2e', weight: 2.5, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(routes);
   }
   const cache = new Map();
-  function drawTracks(tracks, active) {
-    lines.clearLayers(); clouds.holes.lines = [];
+  function drawTracks(tracks, active, holes) {
+    lines.clearLayers();
     for (const t of tracks) {
       if (!cache.has(t.id)) cache.set(t.id, t.segs.map(s => decode(s).map(p => [p[0], p[1]])));
       const segs = cache.get(t.id);
       for (const s of segs) {
         // 擦雲不需要很細，每隔幾點取一點
         const step = Math.max(1, Math.floor(s.length / 400));
-        clouds.holes.lines.push({ pts: s.filter((_, i) => i % step === 0 || i === s.length - 1), box: L.latLngBounds(s) });
+        holes.lines.push({ pts: s.filter((_, i) => i % step === 0 || i === s.length - 1), box: L.latLngBounds(s) });
       }
       const on = t.id === active;
       L.polyline(segs, { renderer: canvas, color: '#fff', weight: on ? 8.5 : 5.5, opacity: .9, interactive: false }).addTo(lines);
@@ -140,10 +152,14 @@ export function createMap(el, { onPeak, onTrack }) {
 
   return {
     map, home, online: !!online,
-    update({ kind: n, done: d, tracks, activeTrack, focus: f, plan }) {
+    /** live：紀錄都讀好了，之後多出來的才算新走過的；show：現在看不看得到地圖，看不到就先不撥開，等看到了雲再散；wait：先等主角（日出）動完 */
+    update({ kind: n, done: d, tracks, activeTrack, focus: f, plan, live, show, wait }) {
       kind = n; done = d; focus = f;
-      clouds.holes.spots = PEAKS.filter(p => d.has(p.id)).map(p => [p.lat, p.lng]);
-      drawTracks(tracks, activeTrack); drawPlan(plan); drawPeaks(); clouds.draw();
+      const holes = { lines: [], spots: PEAKS.filter(p => d.has(p.id)).map(p => [p.lat, p.lng]) }, been = new Set([...d, ...tracks.map(t => t.id)]);
+      drawTracks(tracks, activeTrack, holes); drawPlan(plan); drawPeaks();
+      const more = live && [...been].some(k => !open.has(k)); if (more && !show) return clouds.draw();
+      if (more && !calm()) clouds.part(clouds.holes, wait);
+      open = been; clouds.holes = holes; clouds.draw();
     },
     setClouds(on) { on ? clouds.addTo(map) : clouds.remove(); },
     setOnline(on) { on ? (online.addTo(map), relief.remove()) : (online.remove(), relief.addTo(map)); },

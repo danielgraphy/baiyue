@@ -10,7 +10,7 @@ import { byDay, yearSummary } from './calendar.js';
 import { GROUPS, defaultGear } from './gear.js';
 import { scene, mini, crest } from './scene.js';
 import { nameTag, meButton, canLogin } from './me.js';
-import { ui, esc, fmt, km, hours, today, slash, pad, byId, odd, icon, isPhone, routeGlyph, seg, bar, trio, delBtn, nav, opts, md } from './ui.js';
+import { ui, esc, fmt, km, hours, today, slash, pad, byId, odd, icon, isPhone, calm, routeGlyph, seg, bar, trio, delBtn, nav, opts, md } from './ui.js';
 
 /* ---------- 共用的小零件 ---------- */
 export const photosOf = id => [...state.photos.values()].filter(p => p.checkinId === id).sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
@@ -38,15 +38,21 @@ const ring = (v, inner) => `<span class="ring"><svg viewBox="0 0 36 36" aria-hid
 /* ---------- 首頁 ---------- */
 const greet = () => { const h = new Date().getHours(); return h < 4 ? '夜深了' : h < 11 ? '早安' : h < 18 ? '午安' : '晚安'; };
 const TILES = [['peaks', 'flag', '打卡'], ['log:cal', 'calendar-days', '日曆'], ['prep:plan', 'signpost', '計畫'], ['prep:gear', 'backpack', '裝備']];
+const hi = text => `<header class="hi"><p>${greet()}，</p>${nameTag()}<p>${text}</p>${meButton()}</header>`;
+const tiles = () => `<div class="tiles">${TILES.map(([to, i, t]) => `<button data-go="${to}">${icon(i)}${t}</button>`).join('')}</div>`;
+/** 紀錄還沒從帳號拿到：先把版面留好，大小和真的一樣，拿到的時候畫面才不會跳 */
+const homeWait = () => `${hi('正在讀取你的紀錄…')}<div class="bone hero"></div>${tiles()}<div class="bone" style="height:174px"></div><p class="sr" role="status">正在讀取你的紀錄…</p>`;
+const listWait = name => [`<h1>${name}</h1><p role="status">正在讀取你的紀錄…</p>`, '<div class="bone row1"></div>'.repeat(6)];
 export function homeView() {
+  if (state.empty) return homeWait();
   const s = ui.sum, n = s.done.size, last = tops().slice(0, 3), pic = covers();
   const next = ACHIEVEMENTS.map(a => ({ a, v: a.at(s) / a.goal })).filter(x => x.v < 1).sort((a, b) => b.v - a.v || a.a.goal - b.a.goal).slice(0, 3);
-  return `<header class="hi"><p>${greet()}，</p>${nameTag()}<p>${n ? '今天想上哪座山？' : '第一座山，想從哪裡開始？'}</p>${meButton()}</header>
-    <section class="hero">${scene(last[0]?.peakId ?? 'b1', n > 0, { top: 176, H: 340, box: '18 0 364 336', sun: 304 })}
-      <h2>${n ? `已經登上<br><b>${n}</b> 座山` : '撥開雲霧<br>看見山'}</h2>
+  return `${hi(n ? '今天想上哪座山？' : '第一座山，想從哪裡開始？')}
+    <section class="hero">${scene(last[0]?.peakId ?? 'b1', n > 0, { top: 176, H: 340, box: '18 0 364 336', sun: 304, layers: true })}
+      <h2>${n ? `已經登上<br><b id="tops">${n}</b> 座山` : '撥開雲霧<br>看見山'}</h2>
       <button class="solid" data-act="pick">上傳 GPX${icon('upload')}</button>
       ${n ? `<button class="tag" data-peak="${last[0].peakId}">上次登上${byId.get(last[0].peakId).name}${icon('chevron-right')}</button>` : ''}</section>
-    ${tripCard()}<div class="tiles">${TILES.map(([to, i, t]) => `<button data-go="${to}">${icon(i)}${t}</button>`).join('')}</div>
+    ${tripCard()}${tiles()}
     ${yearCard(+today().slice(0, 4))}
     ${last.length ? `<section class="block"><h2>最近登頂</h2><ul class="list">${last.map(c => { const p = byId.get(c.peakId); return `<li>${peakRow(p, pic.get(p.id), esc(slash(c.date)), '公尺')}</li>`; }).join('')}</ul></section>` : ''}
     ${next.length ? `<section class="block"><h2>快要解鎖</h2><button class="more" data-go="log:awards">全部成就${icon('chevron-right')}</button><ul class="next">${next.map(({ a, v }) => `<li><b>${a.name}</b><span>${fmt(Math.floor(a.at(s)))} / ${fmt(a.goal)} ${a.unit}</span>${bar(v)}</li>`).join('')}</ul></section>` : ''}
@@ -72,13 +78,13 @@ function ridge(kind) {
   }).join('')}</svg><figcaption><span>北</span><span>南</span></figcaption></figure>`;
 }
 export function peaksView() {
-  const n = ui.kind === 'big' ? ui.sum.big : ui.sum.small;
+  const n = ui.kind === 'big' ? ui.sum.big : ui.sum.small, [head, wait] = state.empty ? listWait('山岳') : [`<h1><b>${n}</b> 座登頂</h1><p>${n < 100 ? `還有 ${100 - n} 座藏在雲裡` : '全部登完了！'}</p>`];
   return `<header class="top">${seg('kind', ui.kind, { big: '百岳', small: '小百岳' }, '種類')}
-      <h1><b>${n}</b> 座登頂</h1><p>${n < 100 ? `還有 ${100 - n} 座藏在雲裡` : '全部登完了！'}</p>${ridge(ui.kind)}</header>
-    <div class="sheet"><div class="tools"><label class="find">${icon('search')}<input id="q" type="search" placeholder="搜尋山名或縣市" value="${esc(ui.q)}" aria-label="搜尋山名或縣市" autocomplete="off"></label>
+      ${head}${ridge(ui.kind)}</header>
+    <div class="sheet">${wait ?? `<div class="tools"><label class="find">${icon('search')}<input id="q" type="search" placeholder="搜尋山名或縣市" value="${esc(ui.q)}" aria-label="搜尋山名或縣市" autocomplete="off"></label>
       <select id="show" aria-label="篩選">${opts({ all: '全部', done: '已登頂', todo: '還沒登' }, ui.show)}</select>
       <select id="sort" aria-label="排序">${opts({ no: '依編號', ele: '由高到低', lat: '由北到南' }, ui.sort)}</select></div>
-    <ul class="list" id="peaklist">${peakRows()}</ul></div>`;
+    <ul class="list" id="peaklist">${peakRows()}</ul>`}</div>`;
 }
 export function peakRows() {
   const q = ui.q.trim().replace(/台/g, '臺'), pic = covers();
@@ -90,28 +96,28 @@ export function peakRows() {
 
 /* ---------- 一座山 ---------- */
 export function peakView(p) {
-  const recs = tops().filter(c => c.peakId === p.id), n = recs.length, pic = covers().get(p.id), age = ui.fresh?.id === p.id ? Date.now() - ui.fresh.at : 1e9, fresh = age < 2600;
+  const recs = tops().filter(c => c.peakId === p.id), n = recs.length, pic = covers().get(p.id), age = ui.fresh?.id === p.id ? Date.now() - ui.fresh.at : 1e9, fresh = age < 1200;
   const form = `<form id="checkin" class="card"><h2>${n ? '再登一次' : '登頂打卡'}</h2><label for="c-date">登頂日期</label><input id="c-date" type="date" required max="${today()}" value="${today()}">
       <label for="c-note">想記下的事（可不填）</label><textarea id="c-note" rows="2" maxlength="500" placeholder="天氣、同伴、心情"></textarea>
       <div class="thumbs" id="shots">${shotRow()}</div><button class="solid wide">登頂打卡</button></form>`;
-  return `<header class="cover${pic ? ' pic' : ''}${fresh ? ` fresh" style="--at:-${age}ms` : ''}">${pic ? `<img src="${esc(photoSrc(pic))}" alt="">` : scene(p.id, n > 0, { top: 190, H: 380 })}${fresh ? '<i class="veil"></i>' : ''}
-      ${nav()}<h1${odd(p.name) ? ' class="own"' : ''}>${p.name}</h1><p><b>${fmt(p.ele)}</b> 公尺</p></header>
-    <div class="sheet"><p class="fact">${icon(n ? 'sun' : 'cloud')}<span>${n ? `登頂 ${n} 次，上次是 ${esc(slash(recs[0].date))}` : '還沒登過，山還在雲裡'}</span></p>
+  return `<header class="cover${pic ? ' pic' : n ? '' : ' wipe'}${fresh ? ` fresh" style="--at:-${age}ms` : ''}">${pic ? `<img src="${esc(photoSrc(pic))}" alt="">` : scene(p.id, n > 0, { top: 190, H: 380 })}${fresh ? `<div class="veil${n > 1 ? ' pass' : ''}">${n > 1 ? '' : scene(p.id, false, { top: 190, H: 380 })}</div>` : ''}
+      ${nav()}<h1${odd(p.name) ? ' class="own"' : ''}>${p.name}</h1><p><b class="alt">${fmt(p.ele)}</b> 公尺</p></header>
+    <div class="sheet"><p class="fact">${icon(n ? 'sun' : 'cloud')}<span>${n ? `登頂 ${n} 次，上次是 ${esc(slash(recs[0].date))}` : `還沒登過，山還在雲裡${calm() ? '' : `。用${isPhone() ? '手指' : '滑鼠'}撥開看看`}`}</span></p>
     <p class="fact">${icon('flag')}<span>${p.kind === 'big' ? '百岳' : '小百岳'}第 ${p.no} 號${p.county ? `，${esc(p.county)}` : ''}</span></p>
     <p class="fact">${icon('map-pin')}<span>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)} <a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">Google 地圖</a></span></p>
     ${p.note ? `<p class="hint">${esc(p.note)}</p>` : ''}<button class="wide" data-act="planpeak" data-id="${p.id}">${icon('signpost')}${n ? '再排一次行程' : '排去這座山的行程'}</button>${n ? '' : form}
-    ${n ? `<h2>登頂紀錄</h2><ol class="line recs">${recs.map(c => `<li><i>${icon('check')}</i><div><b>${esc(slash(c.date))}</b>${c.note ? `<p class="pre">${esc(c.note)}</p>` : ''}${pics(c.id, true)}
+    ${n ? `<h2>登頂紀錄</h2><ol class="line recs">${recs.map(c => `<li data-k="${esc(c.id)}"><i>${icon('check')}</i><div><b>${esc(slash(c.date))}</b>${c.note ? `<p class="pre">${esc(c.note)}</p>` : ''}${pics(c.id, true)}
       <p class="acts">${c.trackId && state.tracks.has(c.trackId) ? `<button class="link" data-track="${esc(c.trackId)}">看這次的軌跡</button>` : ''}${delBtn('checkins', c.id)}</p></div></li>`).join('')}</ol>${form}` : ''}</div>`;
 }
 
 /* ---------- 一條軌跡 ---------- */
-function profile(segs) {
+function profile(segs, fresh) {
   const pts = []; let d = 0;
   for (const s of segs) s.forEach((p, i) => { if (i) d += dist(s[i - 1][0], s[i - 1][1], p[0], p[1]); if (p[2] !== null) pts.push([d, p[2]]); });
   if (pts.length < 2 || !d) return '';
   const lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1])), r = Math.max(hi - lo, 50), step = Math.max(1, Math.floor(pts.length / 500)), top = pts.find(p => p[1] === hi);
   const path = pts.filter((q, i) => i % step === 0 || i === pts.length - 1 || q === top).map(p => `${(p[0] / d * 400).toFixed(1)} ${(104 - (p[1] - lo) / r * 92).toFixed(1)}`).join('L');
-  return `<figure class="card profile"><figcaption><h2>高度變化</h2><span>${fmt(lo)} 到 ${fmt(hi)} 公尺</span></figcaption><div><svg viewBox="0 0 400 110" preserveAspectRatio="none" role="img" aria-label="海拔變化，最低 ${fmt(lo)} 公尺，最高 ${fmt(hi)} 公尺"><path class="area" d="M0 110L${path}L400 110Z"/><path class="edge" d="M${path}"/></svg><i style="left:${(top[0] / d * 100).toFixed(1)}%;top:${((104 - (hi - lo) / r * 92) / 110 * 100).toFixed(1)}%"></i></div></figure>`;
+  return `<figure class="card profile${fresh ? ' draw' : ''}"><figcaption><h2>高度變化</h2><span>${fmt(lo)} 到 ${fmt(hi)} 公尺</span></figcaption><div><svg viewBox="0 0 400 110" preserveAspectRatio="none" role="img" aria-label="海拔變化，最低 ${fmt(lo)} 公尺，最高 ${fmt(hi)} 公尺"><path class="area" d="M0 110L${path}L400 110Z"/><path class="edge" d="M${path}"/></svg><i style="left:${(top[0] / d * 100).toFixed(1)}%;top:${((104 - (hi - lo) / r * 92) / 110 * 100).toFixed(1)}%"></i></div></figure>`;
 }
 export function trackView(t) {
   const s = t.stats, segs = t.segs.map(decode), got = tops().filter(c => c.trackId === t.id), best = got.map(c => byId.get(c.peakId)).sort((a, b) => b.ele - a.ele)[0], pic = got.flatMap(c => photosOf(c.id))[0];
@@ -120,7 +126,7 @@ export function trackView(t) {
     <div class="sheet">${trio([['距離', km(s.dist), '公里'], ['爬升', fmt(s.up), '公尺'], ['下降', fmt(s.down), '公尺']])}
     ${s.start && s.end > s.start ? `<p class="fact">${icon('clock')}<span>全程 ${hours((s.end - s.start) / 1000)}，其中走路 ${hours(s.move)}</span></p>` : ''}
     <button class="solid wide" data-act="replay" data-id="${esc(t.id)}">${icon('play')}播放 3D 回顧</button>
-    ${profile(segs)}${t.filled ? '<p class="hint">原檔沒有海拔，這裡的高度是用地形圖推算的。</p>' : ''}
+    ${profile(segs, ui.fresh?.id === t.id && Date.now() - ui.fresh.at < 1500)}${t.filled ? '<p class="hint">原檔沒有海拔，這裡的高度是用地形圖推算的。</p>' : ''}
     ${got.length ? `<h2>這次登頂</h2><ul class="list">${got.map(c => { const p = byId.get(c.peakId); return `<li>${peakRow(p, photosOf(c.id)[0], esc(slash(c.date)), '公尺')}</li>`; }).join('')}</ul>` : ''}
     <form id="rename" class="card"><label for="t-name">名稱</label><div class="row"><input id="t-name" value="${esc(t.name)}" maxlength="80" required><button>改名</button></div></form>
     <div class="row"><button data-act="plantrack" data-id="${esc(t.id)}">${icon('signpost')}再走一次，排行程</button><button data-act="gpx" data-id="${esc(t.id)}">${icon('download')}下載 GPX</button>${delBtn('tracks', t.id, '刪除軌跡')}</div>
@@ -129,7 +135,7 @@ export function trackView(t) {
 
 /* ---------- 紀錄：日曆、軌跡、回顧、成就 ---------- */
 export function logView() {
-  const [head, body] = ({ cal: calView, tracks: tracksView, year: yearView, awards: awardsView })[ui.log]();
+  const [head, body] = state.empty ? listWait('紀錄') : ({ cal: calView, tracks: tracksView, year: yearView, awards: awardsView })[ui.log]();
   return `<header class="top">${backdrop()}${seg('log', ui.log, { cal: '日曆', tracks: '軌跡', year: '回顧', awards: '成就' }, '紀錄')}${head}</header><div class="sheet">${body}</div>`;
 }
 const yearNav = () => `<div class="yearnav"><button class="round" data-act="year" data-v="-1" aria-label="前一年">${icon('chevron-left')}</button><h1>${ui.year}</h1><button class="round" data-act="year" data-v="1" aria-label="後一年"${ui.year >= +today().slice(0, 4) ? ' disabled' : ''}>${icon('chevron-right')}</button></div>`;
@@ -204,7 +210,7 @@ function awardsView() {
 
 /* ---------- 行前：登山計畫、裝備 ---------- */
 export function prepView() {
-  const gear = ui.prep === 'gear', [head, body] = gear ? [] : planList();
+  const gear = ui.prep === 'gear' && !state.empty, [head, body] = state.empty ? listWait('行前') : gear ? [] : planList();
   return `<header class="top">${backdrop()}${seg('prep', ui.prep, { plan: '登山計畫', gear: '裝備清單' }, '行前')}
       ${gear ? `<h1>帶齊了<br>再出發</h1><div class="pills two" role="group" aria-label="行程">${[['0', 'sun', '當天來回'], ['1', 'tent', '過夜']].map(([v, i, t]) => `<button data-act="night" data-v="${v}" aria-pressed="${gearNow().night === (v === '1')}">${icon(i)}${t}</button>`).join('')}</div>` : head}</header>
     <div class="sheet">${gear ? gearView() : body}</div>`;
@@ -212,7 +218,7 @@ export function prepView() {
 function gearView() {
   const g = gearNow(), use = g.items.filter(i => i.g === 0 || g.night), on = use.filter(i => i.on).length, v = use.length ? on / use.length : 0;
   return `<div class="card plan"><h2>${on === use.length && on ? '都帶齊了，路上小心！' : '出發前檢查'}</h2><p class="lead"><b>${on}</b> / ${use.length} 樣準備好了</p><div>${bar(v)}<span>${Math.round(v * 100)}%</span></div></div>
-    ${GROUPS.slice(0, g.night ? 2 : 1).map((n, k) => `${g.night ? `<h2>${n}</h2>` : ''}<ul class="line gear">${use.filter(i => i.g === k).map(i => `<li><label class="check"><input type="checkbox" id="k-${esc(i.id)}" data-gear="${esc(i.id)}" ${i.on ? 'checked' : ''}><span>${esc(i.name)}</span></label>${ui.edit ? `<button class="del" data-act="ungear" data-id="${esc(i.id)}" aria-label="移除 ${esc(i.name)}">移除</button>` : ''}</li>`).join('')}</ul>
+    ${GROUPS.slice(0, g.night ? 2 : 1).map((n, k) => `${g.night ? `<h2>${n}</h2>` : ''}<ul class="line gear">${use.filter(i => i.g === k).map(i => `<li data-k="${esc(i.id)}"><label class="check"><input type="checkbox" id="k-${esc(i.id)}" data-gear="${esc(i.id)}" ${i.on ? 'checked' : ''}><span>${esc(i.name)}</span></label>${ui.edit ? `<button class="del" data-act="ungear" data-id="${esc(i.id)}" aria-label="移除 ${esc(i.name)}">移除</button>` : ''}</li>`).join('')}</ul>
       <form class="addgear" data-g="${k}"><input id="add-${k}" maxlength="40" required placeholder="加一樣裝備" aria-label="加到「${n}」"><button class="round" aria-label="加入">${icon('plus')}</button></form>`).join('')}
     <div class="row"><button data-act="uncheck">全部取消勾選</button><button data-act="edit" aria-pressed="${ui.edit}">${ui.edit ? '完成' : '移除項目'}</button></div>`;
 }

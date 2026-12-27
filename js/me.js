@@ -30,7 +30,7 @@ export function nameTag(tag = 'h1', more = '') {
 }
 export function meButton() {
   const out = canLogin() && !account;
-  return `<button class="me${ui.busy ? ' busy' : ''}" data-act="me" aria-label="${out ? '登入，或改名字和頭貼' : '我的名字和頭貼'}">${avatar(58)}<i class="orbit"></i>${out ? '<span>登入</span>' : ''}</button>`;
+  return `<button class="me" data-act="me" aria-label="${out ? '登入，或改名字和頭貼' : '我的名字和頭貼'}">${avatar(58)}<i class="orbit"></i>${out ? '<span>登入</span>' : ''}</button>`;
 }
 
 /* ---------- 點開頭貼之後的紙 ---------- */

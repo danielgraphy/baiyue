@@ -41,8 +41,9 @@ let timer;
 export function toast(msg, ms = 3600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(timer); timer = setTimeout(() => t.classList.remove('show'), ms); }
 
 /* ---------- 每個畫面都會用到的小零件 ---------- */
-export const seg = (act, on, o, label) => `<div class="seg" role="group" aria-label="${label}">${Object.entries(o).map(([k, v]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${k === on}">${v}</button>`).join('')}</div>`;
-export const bar = v => `<span class="bar"><i style="width:${(v * 100).toFixed(1)}%"></i></span>`;
+/** 分段按鈕。<i> 是現在這一格的底色，換格的時候會滑過去（motion.js） */
+export const seg = (act, on, o, label) => `<div class="seg" role="group" aria-label="${label}" style="--n:${Object.keys(o).length};--k:${Object.keys(o).indexOf(on)}"><i></i>${Object.entries(o).map(([k, v]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${k === on}">${v}</button>`).join('')}</div>`;
+export const bar = v => `<span class="bar"><i style="--v:${v.toFixed(3)}"></i></span>`;
 export const trio = l => `<dl class="trio">${l.map(([t, v, u]) => `<div><dt>${t}</dt><dd>${v}</dd><dd class="u">${u}</dd></div>`).join('')}</dl>`;
 export const delBtn = (kind, id, text = '刪除') => `<button class="del" data-act="del" data-kind="${kind}" data-id="${esc(id)}">${ui.confirm === id ? '再按一次確定刪除' : text}</button>`;
 export const nav = (map = true) => `<div class="nav"><button class="round" data-act="back" aria-label="返回">${icon('arrow-left')}</button>${map ? `<button class="round phone" data-act="showmap" aria-label="在地圖上看">${icon('map')}</button>` : ''}</div>`;

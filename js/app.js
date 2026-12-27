@@ -1,5 +1,7 @@
 import { PEAKS } from './peaks.js';
-import { state, init, ready, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, guardUrl, photoSrc } from './store.js';
+import { state, init, ready, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, trouble, guardUrl, photoSrc, account, enter, leave, strays, adopt, sync } from './store.js';
+import * as cloud from './cloud.js';
+import { who, meet, meSheet, syncLine, canLogin } from './me.js';
 import { parseGpx, fillElevation, analyze, findSummits, compact, simplify, encode, decode, toGpx, SURE } from './gpx.js';
 import { dist } from './geo.js';
 import { summarize, ACHIEVEMENTS, twDate } from './achievements.js';
@@ -8,7 +10,7 @@ import { packPlan, when } from './guardlink.js';
 import { course, schedule, planText, steps, needs, blankPlan, makeRoute, placeMarks, oneWay, autoStops, restop, renight, whenAt, clock, addDays, daysTo, setTable } from './plan.js';
 import { readTable } from './pace.js';
 import { defaultGear } from './gear.js';
-import { shrink } from './photos.js';
+import { shrink, portrait } from './photos.js';
 import { byDay, yearSummary, drawPoster } from './calendar.js';
 import { sceneDefs } from './scene.js';
 import { ui, $, esc, fmt, km, today, slash, byId, icon, isPhone, remember, toast, md } from './ui.js';
@@ -209,6 +211,11 @@ const acts = {
   book() { openBook(); },
   closebook() { $('#book').close(); },
   bookfile() { download(book.name, book.pdf, 'application/pdf'); },
+  me() { openMe(); },
+  closeme() { $('#me').close(); },
+  pickface() { $('#facefile').click(); },
+  dropface() { draft = ''; paintMe(); },
+  login, logout, wipe, adopt: takeIn,
   async bookshare() { try { await navigator.share({ files: [new File([book.pdf], book.name, { type: 'application/pdf' })] }); } catch (e) { if (e.name !== 'AbortError') toast('沒有分享成功，請改用下載。'); } },
 };
 document.addEventListener('click', e => {
@@ -263,6 +270,61 @@ document.addEventListener('submit', async e => {
   if (f.id === 'stopform') saveStop(f);
   if (f.id === 'addtodo') { const id = 'my' + newId(), name = $('#x-name').value.trim(), by = $('#x-by').value; if (name && by) { $('#x-name').value = ''; setPlan(p => (p.extra ??= []).push({ id, name, by })); } }
   if (f.id === 'reviewform') saveReview(btn);
+  if (f.id === 'meform') {
+    const name = $('#me-name').value.trim(), pic = draft, { from } = who(); $('#me').close(); toast('存好了');
+    edit('me', () => state.lists.get('me') ?? { id: 'me', kind: 'me', name: '', photo: '', created: Date.now() }, m => { m.name = name === from.name ? '' : name; if (pic !== undefined) m.photo = pic; }); // 和帳號一樣的名字不用另外記，帳號改了才會跟著變
+  }
+});
+
+/* ---------- 名字、頭貼、登入 ---------- */
+let draft, left = 0; // 選好還沒存的頭貼；沒登入時留在這台裝置上、還沒放進帳號的筆數
+function paintMe() { const typed = $('#me-name')?.value; $('#me').innerHTML = meSheet({ draft, left }); if (typed !== undefined) $('#me-name').value = typed; }
+function openMe() {
+  const dlg = $('#me'); draft = undefined; dlg.innerHTML = ''; paintMe(); if (!dlg.open) dlg.showModal();
+  if (canLogin() && (!account || ui.expired)) cloud.open().catch(() => {}); // 先載好，按下按鈕才能馬上跳出 Google 的視窗
+  if (account) strays().then(l => { left = l.length; if (left && dlg.open && draft === undefined) paintMe(); }).catch(() => {});
+}
+$('#facefile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { draft = await portrait(f); paintMe(); } catch (err) { guardErr(err); }
+});
+const BACK = 'baiyue.back';
+/** 重新載入網頁，再回到同一個地方。more：hello 是剛登入，say 是要說的話 */
+async function reload(more) {
+  park(); await writes; try { sessionStorage.setItem(BACK, JSON.stringify({ ...snap(), ...more })); } catch { /* 無痕模式 */ }
+  location.reload();
+}
+async function login(b) {
+  const say = t => { const e = $('#me-err'); if (e) e.textContent = t; }; say(''); b.disabled = true;
+  try {
+    await cloud.open(); const me = await cloud.signIn();
+    // 頭貼抓下來存著，沒網路時也看得到
+    if (me.photo) try { const r = await fetch(me.photo.replace(/=s\d+(-c)?$/, '=s256-c'), { referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(6000) }); if (r.ok) me.photo = await portrait(await r.blob()); } catch { /* 抓不到就用原本的網址 */ }
+    enter(me); await reload({ hello: true });
+  } catch (e) { b.disabled = false; if (!e.hush) say((e.say || '登入沒有成功，請再試一次') + '。'); }
+}
+/** 剛登入：打招呼。這台裝置上有沒登入時存的紀錄，就問要不要放進來 */
+async function welcome() { toast(`登入好了，${who().name || '山友'}`); if ((await strays().catch(() => [])).length) openMe(); }
+async function logout(b) {
+  b.disabled = true;
+  if (waiting() && b.dataset.sure !== '1') { // 先試著存完
+    b.textContent = '正在存到帳號…'; await writes; await Promise.race([sync(), new Promise(ok => setTimeout(ok, 8000))]);
+    if (waiting()) { b.disabled = false; b.dataset.sure = '1'; b.classList.add('del'); b.textContent = `還有 ${waiting()} 筆沒存到，登出就會不見。再按一次登出`; return; }
+  }
+  b.textContent = '正在登出…'; await writes; await leave(); reload({ at: {}, top: 0, text: [], say: '已經登出，紀錄都在你的帳號裡' });
+}
+async function wipe(b) {
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '再按一次，紀錄全部刪除'; return; }
+  b.disabled = true; b.textContent = '正在刪除…';
+  try { await writes; await leave(true); reload({ at: {}, top: 0, text: [], say: '帳號和裡面的紀錄都刪掉了' }); } catch (e) { b.disabled = false; b.dataset.sure = ''; b.textContent = '刪除帳號和裡面的紀錄'; toast(e.say || '沒有刪成功，請檢查網路後再試一次。', 6000); }
+}
+async function takeIn(b) {
+  b.disabled = true; b.textContent = '正在放進你的帳號…';
+  try { const n = await adopt(); left = 0; celebrate(); toast(`${n} 筆紀錄放進你的帳號了`); } catch (e) { guardErr(e); }
+  if ($('#me').open) paintMe();
+}
+if (!hosted) addEventListener('storage', e => { // 在別的分頁登入或登出了，這一頁也要換
+  if (e.key === 'baiyue.account' && (JSON.parse(e.newValue ?? 'null')?.uid ?? null) !== (account?.uid ?? null)) location.reload();
 });
 
 /* ---------- 登山計畫 ---------- */
@@ -520,10 +582,19 @@ onChange(() => {
   ui.sum = summarize(state.checkins, state.tracks);
   draw();
 });
+const LINES = { // 最上面那一條要說什麼。沒寫的就是一切正常，不用說
+  loading: () => '正在讀取紀錄…', blocked: () => '請先關掉其他開著這個網站的分頁', error: () => hosted ? '沒連上雲端，新紀錄先存在這台裝置' : '這個瀏覽器不能存紀錄',
+  offline: () => account ? trouble() || '現在連不上，顯示的是上次的紀錄' : '現在連不上 NAS，顯示的是上次的紀錄',
+  pending: () => account ? `還有 ${waiting()} 筆等著存到你的帳號${trouble() && '。' + trouble()}` : `還有 ${waiting()} 筆等著傳到 NAS`,
+  expired: () => '登入過期了，新紀錄先存在這台裝置。<button class="link" data-act="me">重新登入</button>',
+};
 init(s => {
-  status = { nas: '', offline: '現在連不上 NAS，顯示的是上次的紀錄', pending: `還有 ${waiting()} 筆等著傳到 NAS`, loading: '正在讀取紀錄…', blocked: '請先關掉其他開著這個網站的分頁', synced: '', local: '', error: hosted ? '沒連上雲端，新紀錄先存在這台裝置' : '這個瀏覽器不能存紀錄' }[s]; draw();
-  if (s !== 'loading' && s !== 'blocked' && (hosted || unlocked === null)) celebrate(); // 記下開啟時已有的成就
+  if (s === 'busy' || s === 'idle') { ui.busy = s === 'busy'; $('.me')?.classList.toggle('busy', ui.busy); }
+  else { ui.expired = s === 'expired'; status = LINES[s]?.() ?? ''; draw(); }
+  const now = $('#me-sync'); if (now && s !== 'busy') now.innerHTML = syncLine();
+  if (!['loading', 'blocked', 'busy', 'idle'].includes(s) && (hosted || unlocked === null)) celebrate(); // 記下開啟時已有的成就
 });
+meet(draw);
 render(); refreshMap();
 
 /* ---------- 換上新版會重新載入頁面：記住正在看的地方和打到一半的字 ---------- */
@@ -540,12 +611,15 @@ function restore(d) {
   view.scrollTop = d.top ?? 0;
 }
 hot?.snapshot?.(snap); hot?.ready?.(restore);
+try { // 自己重新載入的（換新版、登入、登出）：回到原來的地方
+  const d = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK);
+  if (d) ready.then(() => { restore(d); if (d.hello) welcome(); if (d.say) toast(d.say, 5000); });
+} catch { /* 無痕模式 */ }
 matchMedia('(max-width: 820px)').addEventListener('change', () => { render(); map.map.invalidateSize(); });
 /* ---------- 換新版：sw.js 在背後把新版整份下載好才通知。剛打開、還沒碰畫面就直接換；已經在用就先問 ---------- */
 if (!hosted && 'serviceWorker' in navigator && location.protocol === 'https:') {
-  const sw = navigator.serviceWorker, BACK = 'baiyue.back'; let idle = true;
+  const sw = navigator.serviceWorker; let idle = true;
   for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, () => { idle = false; }, { capture: true, once: true, passive: true });
-  try { const d = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); if (d) ready.then(() => restore(d)); } catch { /* 無痕模式 */ }
   let had = !!sw.controller; // 第一次來的時候，背景程式裝好也會通知，那次不用重新載入
   sw.addEventListener('controllerchange', () => {
     if (!had) { had = true; return; }

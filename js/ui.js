@@ -34,6 +34,7 @@ export const ui = {
   part: 'time', rule: null, setup: false, pos: null, // 計畫頁：看哪一段、有沒有打開設定、留守用的目前位置
   edits: new Map(), // 剛改好、還在存的清單和計畫
   shots: [], photoFor: '', confirm: null, fresh: null,
+  busy: false, expired: false, // 正在和帳號或 NAS 對資料；登入過期了
 };
 
 let timer;

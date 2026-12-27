@@ -1,0 +1,32 @@
+// 撥雲見山的資料庫規則。貼到 Firebase 主控台的 Firestore →「規則」，再按「發布」。
+// 每個人只碰得到 users/自己的編號 底下的東西，而且一定要是用 Google 登入的。其他地方全部不開放。
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function mine(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    // 打卡、軌跡、照片說明、計畫和清單：一筆一份，內容是文字
+    match /users/{uid}/records/{id} {
+      allow read, delete: if mine(uid);
+      allow create, update: if mine(uid)
+        && id.matches('^(checkins|tracks|photos|lists)_[a-z0-9]{1,40}$')
+        && request.resource.data.keys().hasOnly(['at', 'gone', 'body'])
+        && request.resource.data.at == request.time
+        && request.resource.data.gone is bool
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 900000;
+    }
+    // 照片檔案，一張一份
+    match /users/{uid}/photos/{id} {
+      allow read, delete: if mine(uid);
+      allow create, update: if mine(uid)
+        && id.matches('^[a-z0-9]{1,40}$')
+        && request.resource.data.keys().hasOnly(['type', 'data'])
+        && request.resource.data.type in ['image/jpeg', 'image/webp', 'image/png']
+        && request.resource.data.data is bytes
+        && request.resource.data.data.size() <= 1000000;
+    }
+  }
+}

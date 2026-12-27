@@ -9,6 +9,7 @@ import { planList, tripCard, planNow, badge } from './planview.js';
 import { byDay, yearSummary } from './calendar.js';
 import { GROUPS, defaultGear } from './gear.js';
 import { scene, mini, crest } from './scene.js';
+import { nameTag, meButton, canLogin } from './me.js';
 import { ui, esc, fmt, km, hours, today, slash, pad, byId, odd, icon, isPhone, routeGlyph, seg, bar, trio, delBtn, nav, opts, md } from './ui.js';
 
 /* ---------- 共用的小零件 ---------- */
@@ -40,7 +41,7 @@ const TILES = [['peaks', 'flag', '打卡'], ['log:cal', 'calendar-days', '日曆
 export function homeView() {
   const s = ui.sum, n = s.done.size, last = tops().slice(0, 3), pic = covers();
   const next = ACHIEVEMENTS.map(a => ({ a, v: a.at(s) / a.goal })).filter(x => x.v < 1).sort((a, b) => b.v - a.v || a.a.goal - b.a.goal).slice(0, 3);
-  return `<header class="hi"><p>${greet()}，</p><h1>山友</h1><p>${n ? '今天想上哪座山？' : '第一座山，想從哪裡開始？'}</p><img src="icon.svg" alt="" width="58" height="58"></header>
+  return `<header class="hi"><p>${greet()}，</p>${nameTag()}<p>${n ? '今天想上哪座山？' : '第一座山，想從哪裡開始？'}</p>${meButton()}</header>
     <section class="hero">${scene(last[0]?.peakId ?? 'b1', n > 0, { top: 176, H: 340, box: '18 0 364 336', sun: 304 })}
       <h2>${n ? `已經登上<br><b>${n}</b> 座山` : '撥開雲霧<br>看見山'}</h2>
       <button class="solid" data-act="pick">上傳 GPX${icon('upload')}</button>
@@ -49,7 +50,7 @@ export function homeView() {
     ${yearCard(+today().slice(0, 4))}
     ${last.length ? `<section class="block"><h2>最近登頂</h2><ul class="list">${last.map(c => { const p = byId.get(c.peakId); return `<li>${peakRow(p, pic.get(p.id), esc(slash(c.date)), '公尺')}</li>`; }).join('')}</ul></section>` : ''}
     ${next.length ? `<section class="block"><h2>快要解鎖</h2><button class="more" data-go="log:awards">全部成就${icon('chevron-right')}</button><ul class="next">${next.map(({ a, v }) => `<li><b>${a.name}</b><span>${fmt(Math.floor(a.at(s)))} / ${fmt(a.goal)} ${a.unit}</span>${bar(v)}</li>`).join('')}</ul></section>` : ''}
-    <section class="quiet"><h2>備份</h2><p>${state.mode === 'nas' ? '紀錄存在你的 NAS，每台裝置看到的都一樣。NAS 也可能故障，建議偶爾另外存一份。' : hosted ? '紀錄會存在這個私人頁面，手機和電腦看到的一樣。也可以另外存一份。' : '紀錄只存在這台裝置的瀏覽器裡，清除瀏覽資料就會不見。換手機或電腦前，記得先下載備份。'}照片、裝備清單和登山計畫也會一起備份。</p>
+    <section class="quiet"><h2>備份</h2><p>${state.mode === 'account' ? '紀錄存在你的帳號，換手機或電腦登入就看得到。也可以另外存一份。' : state.mode === 'nas' ? '紀錄存在你的 NAS，每台裝置看到的都一樣。NAS 也可能故障，建議偶爾另外存一份。' : hosted ? '紀錄會存在這個私人頁面，手機和電腦看到的一樣。也可以另外存一份。' : `紀錄只存在這台裝置的瀏覽器裡，清除瀏覽資料就會不見。${canLogin() ? '登入之後，會存到你的帳號；不登入的話，' : ''}換手機或電腦前，記得先下載備份。`}照片、裝備清單和登山計畫也會一起備份。</p>
       <div class="row"><button data-act="export">${icon('hard-drive-download')}下載備份</button><button data-act="import">${icon('archive-restore')}還原備份</button></div></section>`;
 }
 function yearCard(y) {

@@ -50,15 +50,15 @@ python3 tools/release.py
 
 不做這一段，網站一樣能用，只是不會出現登入按鈕，紀錄留在各自的瀏覽器裡。做完之後，每個人用自己的 Google 帳號登入，看到的是自己的名字、頭貼和紀錄。做一次就好。
 
-用的是 Google 的 Firebase（代管登入和資料庫的服務）。免費方案不用信用卡：總共可以放 1 GB，每天讀 5 萬筆、寫 2 萬筆。這是**所有人加起來**的額度，一張照片大約 200～300 KB，放得下三、四千張。用完的話當天存不進去，紀錄會先留在各自的裝置，隔天自己補傳，不會被收錢。
+用的是 Google 的 Firebase（代管登入和資料庫的服務）。免費方案不用信用卡：總共可以放 1 GB，每天讀 5 萬筆、寫 2 萬筆。這是**所有人加起來**的額度，一張照片大約 200～300 KB，放得下三千多張。每天的份用完時，新紀錄會先留在各自的裝置，額度重算後自己補傳，不會被收錢。1 GB 放滿了，就要刪一些照片，或改用付費方案。
 
 主控台偶爾會改版，按鈕的名字可能和下面寫的不太一樣。
 
 1. 打開 [console.firebase.google.com](https://console.firebase.google.com)，按「建立專案」，名字隨便取。Google Analytics 用不到，可以關掉。
 2. 左邊的「安全性」→「驗證」（Authentication）→「開始使用」。在「登入方式」選 **Google**，打開「啟用」，選一個聯絡用的電子郵件，按「儲存」。這個信箱，登入的人看得到。
 3. 同一頁的「設定」→「授權網域」→「新增網域」，填網站的網域，例如 `danielgraphy.github.io`。前面不要有 `https://`，後面不要有斜線。
-4. 左邊的「資料庫與儲存空間」→「Firestore」→「建立資料庫」。選 Standard 版、位置選 `asia-east1`（台灣，選了就不能改）、選「正式版模式」。
-5. 打開 Firestore 的「規則」，把原本的字全部刪掉，貼上 [`firestore.rules`](firestore.rules) 的內容，按「發布」。**這一步不能漏**：它規定每個人只碰得到自己的紀錄。
+4. 左邊的「資料庫和儲存空間」→「Firestore」→「建立資料庫」。選 Standard 版、位置選 `asia-east1`（台灣，選了就不能改）、選「正式版模式」。
+5. 還在 Firestore，打開「規則」分頁，把原本的字全部刪掉，貼上 [`firestore.rules`](firestore.rules) 的內容，按「發布」。**這一步不能漏**：它規定每個人只碰得到自己的紀錄。
 6. 回到「專案總覽」，按網頁的圖示 `</>`，取個名字，按「註冊應用程式」。畫面上會出現一段 `firebaseConfig`。
 7. 照 [`js/cloudconfig.js`](js/cloudconfig.js) 裡寫的樣子，把 `apiKey`、`authDomain`、`projectId`、`appId` 貼進去，跑 `python3 tools/release.py`，推上 GitHub。
 

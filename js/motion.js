@@ -1,8 +1,8 @@
 // 會動的東西都在這裡。規則寫在 DESIGN.md 的「動態」：真的有東西變了才動，一個畫面只有一個吸睛的，
 // 只動位置、大小和透明度，而且隨時可以被打斷。手機或電腦開了「減少動態效果」時，全部直接出現。
 import { $, calm, isPhone } from './ui.js';
-/** 進來的、離開的、在畫面上移動的，各用一種快慢 */
-const IN = 'cubic-bezier(.16,1,.3,1)', OUT = 'cubic-bezier(.7,0,.84,0)', MOVE = 'cubic-bezier(.65,0,.35,1)';
+/** 進來的、在畫面上移動的，各用一種快慢（收起來的寫在 app.css） */
+const IN = 'cubic-bezier(.16,1,.3,1)', MOVE = 'cubic-bezier(.65,0,.35,1)';
 const run = (e, from, to, duration, easing, more) => e.animate([from, to], { duration, easing, ...more });
 const shift = (x, y = 0) => ({ transform: `translate(${x}, ${y})` }), still = { transform: 'none' };
 

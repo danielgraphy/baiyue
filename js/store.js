@@ -13,7 +13,7 @@ const ls = { get(k) { try { return JSON.parse(localStorage.getItem('baiyue.' + k
 /** 登入的帳號 { uid, name, email, photo }，沒登入是 null。登入和登出都會重新載入網頁，所以開著的時候不會變 */
 export const account = hosted ? null : ls.get('account');
 
-export const state = { checkins: new Map(), tracks: new Map(), photos: new Map(), lists: new Map(), mode: 'local' };
+export const state = { checkins: new Map(), tracks: new Map(), photos: new Map(), lists: new Map(), mode: 'local', empty: true }; // empty：還沒讀到任何紀錄，不能當成「沒有登過」
 const listeners = new Set();
 export const onChange = f => listeners.add(f);
 let hush = 0; // 一次寫很多筆時，全部寫完才更新畫面
@@ -78,7 +78,7 @@ export async function init(onStatus) {
   } catch { idb = null; }
   if (account) { peer = ACCOUNT; state.mode = 'account'; state.empty = !mark; }
   else if (hosted) state.empty = !KINDS.some(k => state[k].size);
-  else if (!hosted && (nas = ls.get('nas'))) peer = NAS; // 以前連過，就算現在離線也當成 NAS 版
+  else { state.empty = false; if (nas = ls.get('nas')) peer = NAS; } // 以前連過，就算現在離線也當成 NAS 版
   loaded.come(); emit();
   if (account) {
     if (mark) setTimeout(settled.come, 3000); // 這台裝置有上次的紀錄，不用一直等

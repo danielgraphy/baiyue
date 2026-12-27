@@ -1,5 +1,5 @@
 import { PEAKS } from './peaks.js';
-import { state, init, ready, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, trouble, guardUrl, photoSrc, account, enter, leave, strays, adopt, sync } from './store.js';
+import { state, init, opened, ready, onChange, save, remove, newId, exportAll, importAll, hosted, waiting, trouble, guardUrl, photoSrc, account, enter, leave, strays, adopt, sync } from './store.js';
 import * as cloud from './cloud.js';
 import { who, meet, meSheet, syncLine, canLogin } from './me.js';
 import * as motion from './motion.js';
@@ -33,8 +33,10 @@ const VIEWS = { home: homeView, map: () => '', peaks: peaksView, log: logView, p
 /** how 是怎麼來到這一頁的：'in' 往下一層、'out' 回上一層、'tab' 換分頁（回到上次看到的地方）、'jump' 從別頁的按鈕跳過去、'seg' 換分段。
     同一頁重畫就不用給；'soft' 是資料變了順便看看，畫面如果一模一樣就不動，正在播的動畫才不會被切斷 */
 let shownHtml = '';
+/** 這一格改過了，和畫出來的時候不一樣 */
+const typed = e => e.matches('select') ? !e.selectedOptions[0]?.defaultSelected : e.value !== e.defaultValue;
 /** 有沒有哪一格填的東西沒被接受（例如把名稱清空），要重畫才會變回來 */
-const strayed = () => [...view.querySelectorAll('[data-live]')].some(e => e !== document.activeElement && (e.matches('select') ? !e.selectedOptions[0]?.defaultSelected : e.value !== e.defaultValue));
+const strayed = () => [...view.querySelectorAll('[data-live]')].some(e => e !== document.activeElement && typed(e));
 function render(how) {
   setTable(state.lists.get('walk'));
   const app = $('#app'), tab = ui.tab === 'map' && !isPhone() ? 'home' : ui.tab, peak = byId.get(ui.peak), track = state.tracks.get(ui.track), plan = ui.plan === 'new' ? 'new' : planNow(ui.plan), detail = !!(peak || track || plan);
@@ -88,11 +90,11 @@ function graft(old, fresh, field) {
   return a[i] === field || graft(a[i], b[j], field);
 }
 /* 手指還按著的時候先不重畫：按鈕被換掉或往下移，放開時就不算按到了 */
-let down = 0, up = 0, drawing = false;
+let down = 0, up = 0, drawing = false, begun = false;
 addEventListener('pointerdown', () => { down = performance.now(); }, true);
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { down = 0; up = performance.now(); }, true);
 function draw() {
-  if (drawing) return; const now = performance.now(), busy = down ? now - down < 900 : now - up < 60;
+  if (!begun || drawing) return; const now = performance.now(), busy = down ? now - down < 900 : now - up < 60;
   if (busy) { drawing = true; setTimeout(() => { drawing = false; draw(); }, 70); return; }
   render('soft'); refreshMap();
 }
@@ -140,6 +142,7 @@ function settle() { // 等這一輪都弄完再對一次，關掉對話框又馬
   });
 }
 function stepBack() {
+  park(); // 用返回鍵離開時，正在打字的那一格要先存
   const d = [...document.querySelectorAll('dialog[open]')].pop();
   if (!$('#replay').hidden) closeReplay(); else if (d) d.close(); else if ($('#app').classList.contains('detail')) acts.back(); else if (!$('#peek').hidden) acts.unpeek(); else if (ui.tab !== 'home') { ui.tab = 'home'; render('tab'); refreshMap(); }
 }
@@ -187,7 +190,7 @@ const safeName = s => s.replace(/[\\/:*?"<>|\n]/g, '_').slice(0, 60) || 'track';
 const position = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok(p.coords), no, { enableHighAccuracy: true, timeout: 20000 }));
 
 const acts = {
-  back() { const p = trail.pop(); clearShots(); Object.assign(ui, { peak: null, track: null, plan: null, confirm: null, setup: false, proof: false }, p); render('out'); refreshMap(); },
+  back() { park(); const p = trail.pop(); clearShots(); Object.assign(ui, { peak: null, track: null, plan: null, confirm: null, setup: false, proof: false }, p); render('out'); refreshMap(); },
   showmap() { const at = ui.peek = here(); ui.peak = ui.track = ui.plan = null; trail = []; clearShots(); ui.tab = 'map'; render('out'); refreshMap(); if (at.peak) { const p = byId.get(at.peak); map.flyTo(p.lat, p.lng, 110); } else if (at.track) map.fitTrack(state.tracks.get(at.track), 110); else map.fitPlan(routeOf(planNow(at.plan)), 110); },
   unpeek() { ui.peek = null; render(); refreshMap(); },
   kind(b) { ui.kind = b.dataset.v; remember.set('kind', ui.kind); render(); refreshMap(); },
@@ -364,7 +367,7 @@ $('#facefile').addEventListener('change', async e => {
 });
 const BACK = 'baiyue.back'; let ours = false; // ours：是網站自己要重新載入的，不是使用者按重新整理
 /** 記住現在看到哪裡，重新載入之後才回得來 */
-const mark = more => { try { sessionStorage.setItem(BACK, JSON.stringify({ ...snap(), ours, ...more })); } catch { /* 無痕模式 */ } };
+const mark = more => { try { sessionStorage.setItem(BACK, JSON.stringify({ ...(was && !steady && !touched ? was : snap()), ours, ...more })); } catch { /* 無痕模式 */ } };
 /** 重新載入網頁，再回到同一個地方。more：hello 是剛登入，say 是要說的話 */
 async function reload(more) { park(); await writes; ours = true; mark(more); location.reload(); }
 async function login(b) {
@@ -668,39 +671,46 @@ init(s => {
   if (!['loading', 'blocked', 'busy', 'idle'].includes(s) && (hosted || unlocked === null)) celebrate(); // 記下開啟時已有的成就
 });
 meet(draw);
-render(); refreshMap();
+/* 剛打開：這台裝置的紀錄讀好了才畫，不然會先閃一下「還沒登過山」。讀太久就先放灰色的版面 */
+const begin = () => { if (begun) return; begun = true; render(); refreshMap(); };
+setTimeout(begin, 300);
 
 /* ---------- 換上新版會重新載入頁面：記住正在看的地方和打到一半的字 ---------- */
 const hot = window.claude?.hot, KEEP = ['tab', 'peak', 'track', 'plan', 'part', 'setup', 'kind', 'show', 'sort', 'q', 'log', 'year', 'month', 'day', 'prep'];
 let again = 0; // 沒有人操作卻一直重新載入時，就不再還原，免得卡住
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { again = 0; }, true);
 const snap = () => ({ n: again + 1, at: Object.fromEntries(KEEP.map(k => [k, ui[k]])), top: view.scrollTop, trail,
-  text: [...view.querySelectorAll('input[id]:not([type=checkbox]),textarea[id],select[id]')].map(e => [e.id, e.value]) });
+  text: [...view.querySelectorAll('input[id]:not([type=checkbox]),textarea[id],select[id]')].filter(typed).map(e => [e.id, e.value]) });
 function restore(d) {
   again = d?.n | 0; if (!d?.at || again > 8) return;
   for (const k of KEEP) if (k in d.at) ui[k] = d.at[k];
   trail = ui.peak || ui.track || ui.plan ? d.trail ?? [] : []; render(); refreshMap();
-  for (const [id, v] of d.text ?? []) { const e = document.getElementById(id); if (e && view.contains(e)) e.value = v; }
+  for (const [id, v] of d.text ?? []) {
+    const e = document.getElementById(id); if (!e || !view.contains(e) || e.value === v) continue;
+    e.value = v; if (e.matches('[data-live]')) e.dispatchEvent(new Event('change', { bubbles: true })); // 計畫的欄位沒有「儲存」可以按，打到一半的直接存起來
+  }
   view.scrollTop = d.top ?? 0;
 }
 hot?.snapshot?.(snap); hot?.ready?.(restore);
 /* 重新整理、換新版、登入、登出：回到原來的地方。重新打網址進來的，就從首頁開始 */
 let was = null; try { was = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); } catch { /* 無痕模式 */ }
 if (was && !was.ours && !['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type)) was = null;
-ready.then(() => { if (was) restore(was); steady = true; settle(); if (was?.hello) welcome(); if (was?.say) toast(was.say, 5000); });
+let touched = false; for (const t of ['pointerdown', 'keydown', 'wheel', 'popstate']) addEventListener(t, () => { touched = true; }, { capture: true, once: true, passive: true });
+const resume = () => { begin(); if (steady) return; if (was && !touched) restore(was); steady = true; settle(); }; // 已經在按別的了，就不把人拉回去
+opened.then(() => { if (state.empty) begin(); else resume(); }); // 紀錄就在這台裝置上的，不用等連線
+ready.then(() => { resume(); if (was?.hello) welcome(); if (was?.say) toast(was.say, 5000); });
 if (!hosted) addEventListener('pagehide', () => { if (!ours) mark(); });
 matchMedia('(max-width: 820px)').addEventListener('change', () => { render(); map.map.invalidateSize(); });
 /* ---------- 換新版：sw.js 在背後把新版整份下載好才通知。剛打開、還沒碰畫面就直接換；已經在用就先問 ---------- */
 if (!hosted && 'serviceWorker' in navigator && location.protocol === 'https:') {
-  const sw = navigator.serviceWorker; let idle = true;
-  for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, () => { idle = false; }, { capture: true, once: true, passive: true });
+  const sw = navigator.serviceWorker;
   let had = !!sw.controller; // 第一次來的時候，背景程式裝好也會通知，那次不用重新載入
   sw.addEventListener('controllerchange', () => {
     if (!had) { had = true; return; }
     ours = true; mark(); location.reload();
   });
   sw.register('sw.js').then(reg => {
-    const offer = () => { if (!reg.waiting || !sw.controller) return; newer = reg.waiting; if (idle) acts.renew(); else draw(); };
+    const offer = () => { if (!reg.waiting || !sw.controller) return; newer = reg.waiting; if (!touched) acts.renew(); else draw(); };
     const watch = () => reg.installing?.addEventListener('statechange', offer);
     offer(); watch(); reg.addEventListener('updatefound', watch);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
